@@ -103,6 +103,7 @@ function ModelSelect({ value, onChange, label }) {
   const pick = (model, provider) => onChange({ provider: provider || null, model })
   // Effort / speed edits are not stored on a shortcut; choosing one inside a row still picks that model.
   const controller = { allowSpeed: false, applyPreset: () => {}, presetFor: () => ({}), current: { effort: '', fast: false, ...cur }, select: pick, setOptions: (_, row) => pick(row.model, row.provider) }
+  // No dir here, unlike the page menus: Hermes' ModelCatalogMenu opens a row's submenu with a hard-coded ArrowRight, and with dir="rtl" Radix waits for ArrowLeft, so the submenu would be unreachable from the keyboard in Arabic.
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>

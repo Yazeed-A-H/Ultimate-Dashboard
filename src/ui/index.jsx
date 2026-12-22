@@ -105,7 +105,8 @@ export default {
       told.add(rid)
       if (told.size > 200) told.delete(told.values().next().value)
       const text = visible(String(p.description || p.tool_name || '').slice(0, 120))
-      host.notify({ kind: 'info', message: text ? ctx.i18n.t('ap.newT', { text }) : ctx.i18n.t('ap.new') })
+      // R.t, not ctx.i18n.t: the host leaves {text} unfilled.
+      host.notify({ kind: 'info', message: text ? R.t('ap.newT', { text }) : R.t('ap.new') })
     })
     ctx.onEvent('approval.cancelled', refetch)
     // A job ran or changed: the list and every Job result card re-read.

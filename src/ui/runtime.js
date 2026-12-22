@@ -162,5 +162,7 @@ export function useLocale() {
 }
 // The SDK knows each language's direction; the document attribute is the fallback (older hosts) and what the CSS follows.
 export const isRtl = () => { const o = host.i18n?.languageOptions?.().find(l => l.id === document.documentElement.lang); return o ? !!o.rtl : document.documentElement.dir === 'rtl' }
+// Radix menus read their direction from a DirectionProvider the host does not install: pass it, or they open and align as ltr in Arabic.
+export const menuDir = () => (isRtl() ? 'rtl' : 'ltr')
 
 export const useDoc = () => useValue($doc)
