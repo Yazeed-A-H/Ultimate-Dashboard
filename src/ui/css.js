@@ -166,6 +166,9 @@ export const CSS = `
 .ht-jr > .ht-state-d { padding: 0 1rem; }
 .ht-jr-d { margin: 0; padding: 0.5rem 1rem 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 0.75rem; line-height: 1rem; color: var(--ht-text-2); }
 .ht-tag[data-tone='accent'] { box-shadow: none; background: color-mix(in srgb, var(--ht-accent) 12%, transparent); color: var(--ht-text); }
+/* the command keeps at least 20rem; below that the buttons move to their own line instead of squeezing it */
+.ht-ap-row { display: flex; flex-wrap: wrap; }
+.ht-ap-row > .ht-rw { flex: 1 1 20rem; }
 .ht-ap-act { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.375rem; }
 .ht-ap-cmd { font-family: var(--ht-mono); font-size: 0.75rem; overflow-wrap: anywhere; }
 .ht-st { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--ht-text); }

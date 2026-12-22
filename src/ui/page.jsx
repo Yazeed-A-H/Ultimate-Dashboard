@@ -14,7 +14,7 @@ import { useCron, useModels, useSkills } from './data.js'
 import { Icon } from './icon.jsx'
 import { Auto, CardCtx, Confirm, ModelName, SaveInput, useReturnFocus } from './parts.jsx'
 import { launch } from './quick.js'
-import { $dlg, $editing, $sync, isRtl, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
+import { $dlg, $editing, $sync, isRtl, menuDir, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
 
 const $announce = atom(null) // { key, vars }: translated at render, so a locale change re-translates it
 const $grab = atom(null) // { id, from } while a card is held with the keyboard
@@ -104,7 +104,7 @@ function QuickLaunch() {
             </button>
           ))}
           {rest.length ? (
-            <DropdownMenu>
+            <DropdownMenu dir={menuDir()}>
               <DropdownMenuTrigger asChild><button type="button" className="ht-ql-b"><Icon name="ellipsis" /><span className="ht-ql-l">{t('ql.more')}</span></button></DropdownMenuTrigger>
               <DropdownMenuContent align="end">{rest.map(sc => <DropdownMenuItem key={sc.id} onSelect={() => go(sc)}><bdi dir="auto">{label(sc)}</bdi></DropdownMenuItem>)}</DropdownMenuContent>
             </DropdownMenu>
@@ -137,7 +137,7 @@ function ViewTabs() {
           {doc.views.map(v => (
             <div key={v.id} className="ht-vt" role="presentation" data-active={v.id === doc.activeView || undefined}>
               <button type="button" role="tab" id={`ht-tab-${v.id}`} aria-controls="ht-grid" aria-selected={v.id === doc.activeView} tabIndex={v.id === doc.activeView ? 0 : -1} className="ht-vtab" onClick={() => R.store.setActiveView(v.id)}><bdi dir="auto">{viewName(v, t)}</bdi></button>
-              <DropdownMenu>
+              <DropdownMenu dir={menuDir()}>
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" className="ht-vt-m" data-ht-vm={v.id} aria-label={t('views.menu', { name: viewName(v, t) })}><Icon name="ellipsis" /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
                   <DropdownMenuItem onSelect={() => $dlg.set({ kind: 'rename', id: v.id })}>{t('act.rename')}</DropdownMenuItem>
@@ -298,7 +298,7 @@ function CardMenu({ c, title }) {
   const t = useT(), doc = useDoc(), def = getCard(c.id)
   const n = R.store.activeView().cards.length
   return (
-    <DropdownMenu>
+    <DropdownMenu dir={menuDir()}>
       <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" data-ht-cm={c.id} aria-label={t('edit.menu', { card: title })}><Icon name="ellipsis" /></Button></DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="ht-menu">
         {def.sizes.length > 1 ? <>

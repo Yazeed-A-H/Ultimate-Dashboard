@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FLAT } from '../src/ui/i18n.js'
+import { fill } from '../src/state/format.js'
 
 const ui = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/ui', f), 'utf8')
 const [page, cards, parts, css, settings] = ['page.jsx', 'cards.jsx', 'parts.jsx', 'css.js', 'settings.jsx'].map(ui)
@@ -113,4 +114,65 @@ test('sub-headings are h3 under the h2 card titles; the day label separator come
   assert.doesNotMatch(cards, /\+ ', '/)
   assert.equal(FLAT.en['cron.day'], '{rel}, {date}')
   assert.equal(FLAT.ar['cron.day'], '{rel}، {date}') // Arabic comma
+})
+
+// v0.5.0 UI notes: settings text, Approvals row wrap, menu direction in RTL.
+test('the notify setting promises approvals only while the clarify.request handler sends no notification', () => {
+  const index = ui('index.jsx')
+  const clarify = index.match(/ctx\.onEvent\('clarify\.request', ev => \{[\s\S]*?\n {4}\}\)/)
+  assert.ok(clarify, 'found the clarify.request handler')
+  assert.doesNotMatch(clarify[0], /notify/) // if questions start to notify, this text may mention them again
+  assert.doesNotMatch(FLAT.en['s.notifyD'], /question/i)
+  assert.doesNotMatch(FLAT.ar['s.notifyD'], /سؤال/)
+  assert.match(FLAT.en['s.notifyD'], /approval/)
+  assert.match(FLAT.ar['s.notifyD'], /موافقت/)
+})
+
+test('an approval row wraps: the command keeps 20rem and the buttons drop to their own line', () => {
+  assert.match(cards.split('function ApprovalRow(')[1].split('\n}\n')[0], /<li className="ht-row ht-ap-row">/)
+  assert.match(css, /^\.ht-ap-row \{ display: flex; flex-wrap: wrap; \}$/m)
+  assert.match(css, /^\.ht-ap-row > \.ht-rw \{ flex: 1 1 20rem; \}$/m)
+  assert.ok(css.indexOf('.ht-ap-row {') > css.indexOf('.ht-row {'), 'comes after .ht-row so its display wins')
+})
+
+test('every page DropdownMenu gets the page direction from one shared helper; the model picker keeps the host default', () => {
+  const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/ui')
+  const all = fs.readdirSync(dir).filter(f => /\.jsx?$/.test(f)).flatMap(f =>
+    [...ui(f).matchAll(/<DropdownMenu(?=[\s>])(?:[^>]|=>)*>/g)].map(m => ({ f, line: ui(f).slice(0, m.index).split('\n').length, tag: m[0] })))
+  // The settings model picker wraps Hermes' ModelCatalogMenu, which opens a submenu with a hard-coded ArrowRight: dir="rtl" there makes the submenu unreachable from the keyboard.
+  const picker = all.filter(r => r.f === 'settings.jsx')
+  assert.equal(picker.length, 1, `model picker menus: ${picker.length}`)
+  assert.doesNotMatch(picker[0].tag, /\bdir=/, `${picker[0].f}:${picker[0].line} ${picker[0].tag}`)
+  const roots = all.filter(r => r.f !== 'settings.jsx')
+  assert.ok(roots.length >= 3, `found ${roots.length}`) // card menu, view-tab menu, Quick launch More
+  for (const r of roots) assert.match(r.tag, /\bdir=\{menuDir\(\)\}/, `${r.f}:${r.line} ${r.tag}`)
+  assert.match(ui('runtime.js'), /^export const menuDir = \(\) => \(isRtl\(\) \? 'rtl' : 'ltr'\)$/m)
+  for (const f of new Set(roots.map(r => r.f))) {
+    assert.doesNotMatch(ui(f), /const menuDir =/, `${f} defines its own menuDir`)
+    assert.match(ui(f), /import \{[^}]*\bmenuDir\b[^}]*\} from '\.\/runtime\.js'/, `${f} imports menuDir`)
+  }
+})
+
+// The host's ctx.i18n.t does not fill {placeholders}; R.t (runtime.js) runs the result through fill().
+test('the new-approval toast shows the description, never a raw {text}', () => {
+  const index = ui('index.jsx')
+  const handler = index.match(/ctx\.onEvent\('approval\.request', ev => \{[\s\S]*?\n {4}\}\)/)
+  assert.ok(handler, 'found the approval.request handler')
+  const call = handler[0].match(/host\.notify\(\{[^\n]*\}\)/)
+  assert.ok(call, 'found the host.notify call')
+  // Runs that one line of the repo's own index.jsx against stubs (no outside input), so the test follows the real call.
+  for (const lang of ['en', 'ar']) {
+    const sent = []
+    const hostT = k => FLAT[lang][k] // like the host: the template comes back unfilled
+    const ctx = { i18n: { t: hostT } }
+    const R = { t: (k, v) => fill(hostT(k, v || {}), v) } // same as start() in runtime.js
+    const host = { notify: m => sent.push(m.message) }
+    new Function('host', 'ctx', 'R', 'text', call[0])(host, ctx, R, 'rm -rf dist/')
+    new Function('host', 'ctx', 'R', 'text', call[0])(host, ctx, R, '')
+    assert.equal(sent.length, 2)
+    assert.match(sent[0], /rm -rf dist\//, lang)
+    assert.doesNotMatch(sent[0], /\{text\}/, lang)
+    assert.equal(sent[0], FLAT[lang]['ap.newT'].replace('{text}', '\u2068rm -rf dist/\u2069'))
+    assert.equal(sent[1], FLAT[lang]['ap.new'])
+  }
 })

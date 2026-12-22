@@ -68,7 +68,7 @@ function ApprovalRow({ a, index }) {
     }
   }
   return (
-    <li className="ht-row">
+    <li className="ht-row ht-ap-row">
       <div className="ht-rw">
         <p className="ht-rw-t">
           {show('kind') ? <span className="ht-tag" data-tone={a.kind === 'command' ? 'accent' : undefined}>{t(a.kind === 'command' ? 'ap.command' : 'ap.question')}</span> : null}
