@@ -1,12 +1,16 @@
 // One light + ranked problems from data the plugin already reads. Pure; every input is undefined when not loaded / not supported.
 // Rows carry enum-derived `detail` only (never last_error, error_message or log text), so nothing secret can reach the UI.
 import { PLATFORM_OK } from './services.js'
-import { cronSt, isFailed, isInternalJob, isOff, platformName, WARN } from './format.js'
+import { cronSt, isFailed, isInternalJob, isOff, platformName, scheduleRaw, WARN } from './format.js'
 
 const KINDS = ['gateway', 'platform', 'cron', 'mcp', 'disk', 'usage'] // tie-break: what stops the agent reaching you first
 const PLATFORM_DETAIL = ['fatal', 'retrying', 'paused']
 
-export function evaluateHealth({ status, cron, mcp, usage } = {}) {
+// A one-shot with no next run can never turn green by itself: 7 days after its last run it is history (the Cron card still lists it).
+// Recurring jobs never expire, not even without a next run (Hermes retries those); an unreadable time keeps the job counted.
+const isPast = (j, now) => /^once\b/i.test(scheduleRaw(j)) && !j.next_run_at && now - Date.parse(j.last_run_at) > 7 * 864e5
+
+export function evaluateHealth({ status, cron, mcp, usage, now = Date.now() } = {}) {
   const items = [], add = (sev, kind, name, detail, fix = null) => items.push({ sev, kind, name, detail, fix })
   if (status) {
     if (!status.gateway_running || status.gateway_state === 'startup_failed') add(2, 'gateway', '', 'down', 'messaging')
@@ -22,7 +26,7 @@ export function evaluateHealth({ status, cron, mcp, usage } = {}) {
     if (p === 'critical' || p === 'elevated') add(p === 'critical' ? 2 : 1, 'disk', '', p)
   }
   for (const j of cron || []) {
-    if (isOff(j) || isInternalJob(j)) continue
+    if (isOff(j) || isInternalJob(j) || isPast(j, now)) continue
     const st = cronSt(j), bad = isFailed(st)
     if (st && st !== 'ok') add(bad ? 2 : 1, 'cron', j.name || j.job_id, bad ? 'failed' : 'other', 'cron')
   }

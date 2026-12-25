@@ -22,7 +22,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 PLUGIN = "ultimate-dashboard"
-VERSION = "0.5.1"
+VERSION = "0.6.0"
 FILES_SCAN_ROWS = 300
 SCHEMA = 1
 MAX_DOC_BYTES = 262144
@@ -447,8 +447,10 @@ _TOOL_FAILED = (
     "OR lower(COALESCE(json_extract(m.content,'$.status'),'')) IN ('failed','error') END"
 )
 # active = 1: compaction archives old rows, which would count a call twice. Subagent calls are left out, like /files.
+# CROSS JOIN pins the order (sessions first): messages has no index on timestamp alone, so SQLite would otherwise read every message ever stored.
+# Per session, Hermes' own (session_id, active, timestamp) index jumps to the window.
 _TOOL_ROWS = (
-    "FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.role = 'tool' AND m.active = 1 "
+    "FROM sessions s CROSS JOIN messages m ON m.session_id = s.id WHERE m.role = 'tool' AND m.active = 1 "
     "AND m.timestamp >= ? AND m.tool_name IS NOT NULL AND COALESCE(s.source, '') NOT IN ('subagent', 'tool')"
 )
 
@@ -461,9 +463,10 @@ def activity(days: str | None = None, limit: str | None = None):
             tools = conn.execute(
                 f"SELECT m.tool_name AS tool, COUNT(*) AS calls, COALESCE(SUM({_TOOL_FAILED}), 0) AS failed {_TOOL_ROWS} "
                 "GROUP BY m.tool_name ORDER BY failed DESC, calls DESC LIMIT 200", (since,)).fetchall()
+            newest = f"SELECT m.id {_TOOL_ROWS} ORDER BY m.timestamp DESC LIMIT ?"  # pick the rows first: the title and the failure rule are read for these only
             feed = conn.execute(
                 f"SELECT m.tool_name AS tool, m.session_id, s.title AS session_title, m.timestamp AS at, ({_TOOL_FAILED}) = 0 AS ok "
-                f"{_TOOL_ROWS} ORDER BY m.timestamp DESC LIMIT ?", (since, cap)).fetchall()
+                f"FROM messages m JOIN sessions s ON s.id = m.session_id WHERE m.id IN ({newest}) ORDER BY m.timestamp DESC", (since, cap)).fetchall()
         return {"available": True, "since": since, "calls": sum(r["calls"] for r in tools), "failed": sum(r["failed"] for r in tools),
                 "tools": [dict(r) for r in tools], "feed": [{**dict(r), "ok": bool(r["ok"])} for r in feed]}
     except Exception as exc:  # noqa: BLE001

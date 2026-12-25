@@ -4,21 +4,21 @@ import { KEYBINDS_AREA, PALETTE_AREA, queryClient, ROUTES_AREA, SIDEBAR_NAV_AREA
 import { shortcutLabel } from '../state/format.js'
 import { CSS } from './css.js'
 import { $clarify } from './data.js'
-import { BUNDLES } from './i18n.js'
-import { onEditKeys, DashboardPage } from './page.jsx'
+import { hasPanel, onShellChange, STATUS_AREA } from './host-compat.js'
+import { BUNDLES, REDESIGN } from './i18n.js'
+import { closePanel, onEditKeys, openPanel, DashboardPage } from './page.jsx'
 import { visible } from './parts.jsx'
 import { launch } from './quick.js'
 import { $doc, ID, R, start } from './runtime.js'
 import { General, LayoutsPage, PinnedPage, QuickLaunchPage } from './settings.jsx'
-
-const PATH = '/ultimate-dashboard'
+import { PATH, StatusChip } from './status.jsx'
 
 export default {
   id: ID,
   name: 'Ultimate Dashboard',
   description: 'A customizable dashboard: approvals, running sessions, scheduled jobs, usage, services, machine, files and Workers.',
   register(ctx) {
-    ctx.i18n.register(BUNDLES)
+    ctx.i18n.register(BUNDLES, { redesign: REDESIGN }) // a host before 1.1 ignores the second argument
 
     const style = document.createElement('style')
     style.id = 'ultimate-dashboard-css'
@@ -44,7 +44,8 @@ export default {
       const offs = [
         ctx.registerMany([
           { id: 'nav', area: SIDEBAR_NAV_AREA, data: { codicon: p.navIcon || 'dashboard', label: p.navLabel || t('nav'), path: PATH } },
-          { id: 'open', area: PALETTE_AREA, data: { id: 'ultimate-dashboard.open', label: `${t('title')}: ${p.navLabel || t('nav')}`, keywords: ['today', 'dashboard', 'hermes'], run: () => host.navigate(PATH) } }
+          { id: 'open', area: PALETTE_AREA, data: { id: 'ultimate-dashboard.open', label: `${t('title')}: ${p.navLabel || t('nav')}`, keywords: ['today', 'dashboard', 'hermes'], run: () => host.navigate(PATH) } },
+          ...(hasPanel() ? [{ id: 'panel', area: PALETTE_AREA, data: { id: 'ultimate-dashboard.panel', label: `${t('title')}: ${t('act.beside')}`, keywords: ['today', 'dashboard', 'hermes', 'side', 'panel'], run: openPanel } }] : [])
         ]),
         ctx.registerSettingsPage?.({
           id: 'settings', title: 'Ultimate Dashboard', icon: 'dashboard', render: () => <General />,
@@ -58,9 +59,23 @@ export default {
       off = () => offs.forEach(f => f && f())
     }
     labels()
-    ctx.i18n.onLocaleChange(() => { sig = ''; labels() })
+    const relabel = () => { sig = ''; labels() }
+    ctx.i18n.onLocaleChange(relabel)
+    ctx.onDispose(onShellChange(relabel)) // the redesign has its own wording ("Pinned routines"), and Hermes announces only locale changes
     ctx.onDispose($doc.listen(() => labels()))
     ctx.onDispose(() => { if (off) off() })
+    ctx.onDispose(closePanel) // opened through host, so Hermes does not close it with the plugin
+
+    // The status-bar chip comes and goes with its setting.
+    let offChip = null
+    const chip = () => {
+      const on = !!STATUS_AREA && !!$doc.get()?.prefs.statusChip
+      if (on && !offChip) offChip = ctx.register({ id: 'status', area: STATUS_AREA, order: 120, render: () => <StatusChip /> })
+      else if (!on && offChip) { offChip(); offChip = null }
+    }
+    chip()
+    ctx.onDispose($doc.listen(chip))
+    ctx.onDispose(() => { if (offChip) offChip() })
 
     ctx.addEventListener(document, 'keydown', onEditKeys)
 
@@ -109,11 +124,42 @@ export default {
       host.notify({ kind: 'info', message: text ? R.t('ap.newT', { text }) : R.t('ap.new') })
     })
     ctx.onEvent('approval.cancelled', refetch)
-    // A job ran or changed: the list and every Job result card re-read.
-    ctx.onEvent('cron.changed', () => { queryClient.invalidateQueries({ queryKey: [ctx.source, 'cron'] }); queryClient.invalidateQueries({ queryKey: [ctx.source, 'job-output'] }) })
+    // The local gateway ends a prompt with *.settled, whoever answered it: { prompt_id, execution_generation }, the session on the event.
+    ctx.onEvent('approval.settled', refetch)
+    const forget = sid => { const c = { ...$clarify.get() }; delete c[sid]; $clarify.set(c) }
+    ctx.onEvent('clarify.settled', ev => {
+      const sid = ev.session_id, id = ev.payload?.prompt_id
+      if (sid && id && $clarify.get()[sid]?.request_id === id) forget(sid) // a newer question of the same chat stays
+      refetch()
+    })
+    // "Only when I press Refresh" marks the answers old without fetching.
+    const moved = (...keys) => { const refetchType = $doc.get()?.prefs.refresh === 'manual' ? 'none' : 'active'; for (const k of keys) queryClient.invalidateQueries({ queryKey: [ctx.source, k], refetchType }) }
+    // A job ran or changed: the list and every Job result card re-read, and the Inbox its result may land in.
+    ctx.onEvent('cron.changed', () => { queryClient.invalidateQueries({ queryKey: [ctx.source, 'cron'] }); queryClient.invalidateQueries({ queryKey: [ctx.source, 'job-output'] }); moved('inbox') })
+    ctx.onEvent('projects.changed', () => moved('projects'))
+    // Workers started or ended: the Live tasks and Workers cards re-read at once, then at most once a second in a burst. Hermes sends these only for
+    // chats this window has open, so the polls stay the base.
+    let wait = false, more = false
+    const workersMoved = () => {
+      if (wait) { more = true; return }
+      moved('live', 'delegation')
+      wait = true
+      ctx.setTimeout(() => { wait = false; if (more) { more = false; workersMoved() } }, 1000)
+    }
+    for (const type of ['subagent.spawn_requested', 'subagent.start', 'subagent.complete']) ctx.onEvent(type, workersMoved)
+    // Chats changed on disk. While a turn runs Hermes sends this every ~2 s: the live list (small, approvals follow it) re-reads
+    // each time, the stored list, the Inbox (Hermes' own Inbox follows this event too) and the Live tasks card (Workers of a chat this window has not opened
+    // send no event of their own) at most every 10 s (Hermes' own sidebar waits as long).
+    // "Only when I press Refresh" keeps those three still and only marks them old. Queries with no card on screen are never fetched here: with only the status-bar chip
+    // (R.mounts 0) the live list is marked old and the chip's own poll reads it, else one small chip would ask every ~2 s.
+    let later = null
+    ctx.onEvent('sessions.changed', () => {
+      queryClient.invalidateQueries({ queryKey: [ctx.source, 'active'], refetchType: R.mounts > 0 ? 'active' : 'none' })
+      later ||= ctx.setTimeout(() => { later = null; moved('sessions', 'inbox', 'live') }, 10e3)
+    })
     ctx.onEvent('message.complete', ev => {
       const sid = ev.session_id
-      if (sid && $clarify.get()[sid]) { const c = { ...$clarify.get() }; delete c[sid]; $clarify.set(c) }
+      if (sid && $clarify.get()[sid]) forget(sid)
       refetch()
     })
   }

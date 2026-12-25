@@ -214,6 +214,10 @@ export const CSS = `
 .ht-f-r { display: flex; align-items: center; gap: 0.75rem; }
 
 /* live tasks: a section is one Main chat and its Workers; a lane is a row of three columns (who | track | time) and every track shares the section's time axis */
+/* the card's own height cap (same steps as Logs): many running chats scroll here, not the page */
+.ht-lv { max-block-size: 22rem; overflow-y: auto; scroll-padding-block: 0.5rem; }
+.ht-lv[data-size='xl'] { max-block-size: 32rem; }
+.ht-lv:focus-visible { outline-offset: -2px; }
 .ht-lv-s { display: grid; grid-template-columns: minmax(7rem, 11.5rem) minmax(0, 1fr) auto; column-gap: 0.75rem; row-gap: 0.625rem; align-items: center; padding: 0.75rem 1rem 0.625rem; }
 .ht-lv-s + .ht-lv-s { border-block-start: 1px solid var(--ht-line-3); }
 .ht-lv-l, .ht-lv-li, .ht-lv-r { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-inline-size: 0; }
@@ -392,4 +396,38 @@ button.ht-ctl, .ht-ctl .ht-sv { text-align: start; }
 [dir='rtl'] :is(.ht-date, .ht-rng button, .ht-ql-t, .ht-ql-s, .ht-card-r, .ht-card-f, .ht-state-d, .ht-jr-d, .ht-empty, .ht-rw-time, .ht-rw-m, .ht-lv-m, .ht-lv-tm, .ht-lv-of, .ht-more, .ht-link, .ht-us-l, .ht-kv-r dt, .ht-tile-l, .ht-sub-t, .ht-dt thead th, .ht-editbar-hint, .ht-gal-d, .ht-banner, .ht-adv > summary, .ht-fld, .ht-set-d, .ht-sc-m, .ht-keyf-e, .ht-kbd) { font-size: 0.8125rem; }
 /* uppercase and tracking do not exist in Arabic (tracking also breaks the joins) */
 [dir='rtl'] .ht-sub-t { letter-spacing: 0; text-transform: none; }
+/* v06-shell */
+.ht-set-nav { --py: 0.625rem; display: grid; margin-block-end: 0.5rem; border: 1px solid var(--ht-border); border-radius: var(--ht-radius); overflow: hidden; background: var(--ht-card); }
+.ht-set-nav > button + button { border-block-start: 1px solid var(--ht-line-3); }
+/* side panel (about 384px): small cards share a row of six columns on a narrow page, here every card takes the full width */
+@container ht (max-width: 30rem) { [data-ht-panel] .ht-card[data-size] { grid-column: 1 / -1; } }
+/* status-bar chip: outside .ht, so it reads the host's vars itself; same size and colours as Hermes' own items (the redesign's bar restyles every chip) */
+.ht-chip { display: inline-flex; align-items: center; gap: 0.25rem; block-size: 100%; padding: 0 0.375rem; font: inherit; font-size: 0.6875rem; white-space: nowrap; color: var(--ui-text-tertiary, currentColor); background: transparent; border: 0; cursor: pointer; }
+.ht-chip:hover { color: var(--ui-text-primary, currentColor); background: var(--chrome-action-hover, transparent); }
+.ht-chip:focus-visible { outline: 2px solid var(--ui-accent, currentColor); outline-offset: -2px; }
+.ht-chip .codicon[class*='codicon-'] { flex: none; font-size: 0.75rem; line-height: 1; }
+.ht-chip[data-tone='ok'] .codicon { color: var(--ui-success, var(--ui-green, currentColor)); }
+.ht-chip[data-tone='warn'] .codicon { color: var(--ui-yellow, var(--ui-orange, currentColor)); }
+.ht-chip[data-tone='bad'] .codicon { color: var(--dt-destructive, var(--ui-red, currentColor)); }
+.ht-chip-n { min-inline-size: 1rem; padding-inline: 0.25rem; border-radius: 9999px; text-align: center; font-variant-numeric: tabular-nums; color: var(--ui-text-primary, currentColor); background: var(--ui-bg-tertiary, color-mix(in srgb, currentColor 14%, transparent)); }
+/* v06-cards */
+/* inbox: the chips keep their size, the preview takes the rest of one line */
+.ht-inb-m { flex-wrap: nowrap; min-inline-size: 0; }
+.ht-inb-m > .ht-st { flex: none; }
+.ht-inb-p { flex: 1; min-inline-size: 0; text-align: -webkit-match-parent; text-align: match-parent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* v06-actions */
+/* an action button takes its own column at the end of a row, and only when the row has one */
+.ht-act { justify-self: start; }
+.ht-cron-r { grid-template-columns: minmax(0, 1fr); }
+.ht-cron-r:has(> .ht-act) { grid-template-columns: minmax(0, 1fr) auto; }
+.ht-rows > li:has(> .ht-row-link + .ht-act) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding-inline-end: 1rem; }
+/* live tasks: a fourth column for the whole section, so the bars keep one common width */
+.ht-lv-s:has(.ht-act) { grid-template-columns: minmax(7rem, 11.5rem) minmax(0, 1fr) auto auto; }
+.ht-lv-s:has(.ht-act) .ht-lv-r { grid-column: 1 / 4; }
+.ht-lv-li > .ht-act { grid-column: 4; }
+@container ht (max-width: 44rem) {
+  .ht-lv-s:has(.ht-act) { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .ht-lv-s:has(.ht-act) .ht-lv-r { grid-column: 1 / 3; }
+  .ht-lv-li > .ht-act { grid-column: 3; }
+}
 `

@@ -5,6 +5,7 @@ import { useCallback, useEffect } from 'react'
 import { fill } from '../state/format.js'
 import { createStore, validate } from '../state/store.js'
 import { saveWithRetry } from '../state/sync.js'
+import { errText } from './host-compat.js'
 
 export const ID = 'ultimate-dashboard'
 export const R = { ctx: null, store: null, mounts: 0 } // mounts: dashboard page / settings pages on screen (the /state poll only runs then)
@@ -67,7 +68,7 @@ async function pushNow() {
       else $sync.set({ ...$sync.get(), error: 'backend document rejected' })
     }
   } catch (e) {
-    if (R.ctx === ctx) $sync.set({ ...$sync.get(), error: String(e?.message || e).slice(0, 200) })
+    if (R.ctx === ctx) $sync.set({ ...$sync.get(), error: errText(e).slice(0, 200) })
   } finally {
     if (R.ctx !== ctx) return
     saving = false
@@ -116,7 +117,7 @@ export async function pull() {
     if (R.ctx !== ctx) return
     const msg = String(e?.message || e)
     // 404: the route is not mounted (backend not installed/enabled); anything else is transient.
-    $sync.set({ ...$sync.get(), backend: /^404\b/.test(msg) ? 'off' : $sync.get().backend, error: msg.slice(0, 200) })
+    $sync.set({ ...$sync.get(), backend: /^404\b/.test(msg) ? 'off' : $sync.get().backend, error: errText(e).slice(0, 200) })
   }
 }
 

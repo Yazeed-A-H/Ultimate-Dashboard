@@ -8,6 +8,14 @@ import { R } from './runtime.js'
 
 const sleep = ms => new Promise(res => R.ctx.setTimeout(res, ms))
 
+// Since Hermes 1.1 newChat() resolves once the fresh chat is on screen (opening it clears toasts, so ours comes after),
+// but that promise has no timeout: go on after 2 s, typeDraft checks the text by itself. A void answer (0.23) goes on at once.
+// Answers false when Hermes refused to open a chat.
+const NEW_CHAT_MS = 2000
+async function openNewChat() {
+  try { const p = host.newChat(); if (p?.then) await Promise.race([p, sleep(NEW_CHAT_MS)]); return true } catch { return false }
+}
+
 // The composer mounts a moment after navigation; setDraft answers false until then. A chat that is already
 // on screen resets its composer a beat after newChat(), which would wipe a draft set at once, so the text
 // must still be there after a short wait before it counts as typed.
@@ -55,7 +63,7 @@ export async function launch(sc, extra = '') {
   const g = guard = { ctx: R.ctx, until: Infinity }
   try {
     // An older host without the composer API: a new chat and a toast, the user types the text.
-    if (!host.composer) { host.newChat(); host.notify({ kind: 'warning', message: R.t('ql.noComposerApi') }); return { ok: false, bound: false } }
+    if (!host.composer) { await openNewChat(); host.notify({ kind: 'warning', message: R.t('ql.noComposerApi') }); return { ok: false, bound: false } }
     const r = await (sc.target === 'current' ? launchCurrent(sc, extra) : launchNew(sc, extra))
     if (r.ok) hintTyped()
     return r
@@ -78,8 +86,9 @@ async function launchNew(sc, extra) {
       if (await typeDraft(id, draft)) return { ok: true, bound: true }
     } catch { /* fall through to a plain new chat */ }
   }
-  host.newChat()
+  const opened = await openNewChat()
   const ok = await typeDraft('new', draft)
+  if (!opened && !ok) host.notify({ kind: 'warning', message: R.t('ql.noComposer') })
   if (m && m.model) host.notify({ kind: 'warning', message: R.t('ql.modelMissing', { model: modelLabel(m.model) }) })
   return { ok, bound: false }
 }

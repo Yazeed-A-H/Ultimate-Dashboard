@@ -31,7 +31,7 @@ const moveIn = (arr, i, to) => { const [x] = arr.splice(i, 1); arr.splice(Math.m
 export function defaults() {
   return {
     schema: SCHEMA,
-    prefs: { name: '', refresh: '1m', range: 'today', navLabel: '', navIcon: 'dashboard', defaultModel: null, startView: 'last', hideGreeting: false, openKey: '', notifyApprovals: false, hideInternal: true, hintDismissed: false, jobOfferDismissed: false },
+    prefs: { name: '', refresh: '1m', range: 'today', navLabel: '', navIcon: 'dashboard', defaultModel: null, startView: 'last', hideGreeting: false, openKey: '', notifyApprovals: false, hideInternal: true, hintDismissed: false, jobOfferDismissed: false, statusChip: true },
     shortcuts: [],
     shortcutsSeeded: false,
     pinnedCron: [],
@@ -70,7 +70,8 @@ const PREF = { // each returns the cleaned value, or undefined when invalid
   notifyApprovals: v => (typeof v === 'boolean' ? v : undefined),
   hideInternal: v => (typeof v === 'boolean' ? v : undefined),
   hintDismissed: v => (typeof v === 'boolean' ? v : undefined),
-  jobOfferDismissed: v => (typeof v === 'boolean' ? v : undefined)
+  jobOfferDismissed: v => (typeof v === 'boolean' ? v : undefined),
+  statusChip: v => (typeof v === 'boolean' ? v : undefined)
 }
 
 export function cleanShortcut(x, id) {

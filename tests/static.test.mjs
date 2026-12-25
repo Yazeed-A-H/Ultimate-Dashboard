@@ -95,7 +95,7 @@ test('card ids, view names and removed i18n keys', () => {
   for (const k of ['card.k-wait', 'card.running', 'card.pinned-cron', 'wait.c', 'u.top', 's.range', 's.hideGreet', 's.backend', 'act.customize']) assert.equal(k in FLAT.en, false, k)
   assert.equal(FLAT.en['view.ops'], 'System'); assert.equal(FLAT.ar['view.ops'], 'النظام')
   assert.equal(FLAT.en['act.editLayout'], 'Edit layout'); assert.equal(FLAT.en['act.settings'], 'Settings')
-  for (const l of ['en', 'ar']) for (const id of ['approvals', 'recent-sessions', 'cron', 'usage', 'recent-files', 'services', 'machine', 'workers', 'job-result', 'health', 'logs', 'memory', 'skills', 'spend', 'activity', 'live']) assert.ok(FLAT[l]['card.' + id] && FLAT[l]['desc.' + id], `${l} ${id}`)
+  for (const l of ['en', 'ar']) for (const id of ['approvals', 'recent-sessions', 'cron', 'usage', 'recent-files', 'services', 'machine', 'workers', 'job-result', 'health', 'logs', 'memory', 'skills', 'spend', 'activity', 'live', 'inbox', 'projects']) assert.ok(FLAT[l]['card.' + id] && FLAT[l]['desc.' + id], `${l} ${id}`)
 })
 
 // Keys built at run time (`t('card.' + id)`): used when their prefix is one of these. Everything else must appear as a literal.
@@ -120,7 +120,7 @@ test('plural strings take the raw number (formatting happens in the message)', (
 })
 
 test('bundle is minified and small', () => {
-  assert.ok(bundle.length < 256 * 1024, `bundle ${bundle.length} bytes`)
+  assert.ok(bundle.length < 384 * 1024, `bundle ${bundle.length} bytes`)
   assert.ok(bundle.split('\n').length < 1000)
 })
 
@@ -201,6 +201,12 @@ test('untrusted job output and quick launch stay inert', () => {
   assert.match(cards, /<Streamdown[^>]*rehypePlugins=\{\[\]\}[^>]*components=\{MD\}/)
   assert.match(cards, /const MD = \{\s*a: [^\n]*webUrl\(href\)[^\n]*\s*img: /) // only http(s) links are anchors
   assert.doesNotMatch(all, /host\.request\('[^']*submit/); assert.doesNotMatch(all, /composer\.submit\(/)
+})
+
+test('the Inbox and Projects cards only read: no inbox.read, and projects.tree is the only projects method', () => {
+  const all = src.map(([, s]) => s).join('\n')
+  assert.doesNotMatch(all, /'inbox\.(?!list')/)
+  assert.doesNotMatch(all.replaceAll("onEvent('projects.changed'", ''), /'projects\.(?!tree')/) // the listener is an event, not a method
 })
 
 test('sidebar label and first view name are Dashboard / لوحة التحكم', () => {

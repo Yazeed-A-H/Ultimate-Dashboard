@@ -75,6 +75,35 @@ test('a launch right after one finished is ignored (held chord); one after the c
   assert.equal((await launch(sc)).ok, true); assert.equal(creates, 2)
 })
 
+// newChat(): void on Hermes 0.23, a promise since 1.1.
+const noModel = () => { R.store = { get: () => ({ prefs: { defaultModel: null } }) } }
+test('the text is typed only after an async newChat() has put the chat on screen', async () => {
+  let shown = false, typedEarly = false
+  const drafts = {}
+  setup({ newChat: async () => { await new Promise(r => setTimeout(r, 20)); shown = true }, composer: { setDraft: async (a, t) => { typedEarly ||= !shown; drafts[a] = t; return true }, getDraft: async a => drafts[a] ?? '', focus: () => {} } })
+  noModel(); R.ctx.setTimeout = (f, ms) => { setTimeout(f, ms) }
+  assert.deepEqual(await launch(sc), { ok: true, bound: false })
+  assert.equal(typedEarly, false); assert.equal(drafts.new, '/summarize the inbox')
+})
+
+test('a newChat() that never settles does not hang the launch: it goes on after the bound and still types', async () => {
+  const waits = [], log = setup({ newChat: () => new Promise(() => {}) })
+  noModel(); R.ctx.setTimeout = (f, ms) => { waits.push(ms); setTimeout(f, 0) }
+  assert.equal((await launch(sc)).ok, true)
+  assert.equal(waits[0], 2000); assert.ok(log.includes('setDraft'))
+})
+
+test('a newChat() that rejects: the text still goes to an open new-chat composer; with none, one warning', async () => {
+  const fail = async () => { throw new Error('refused') }
+  let log = setup({ newChat: fail }); noModel()
+  assert.equal((await launch(sc)).ok, true); assert.ok(!log.includes('notify:ql.noComposer'))
+  log = setup({ newChat: fail, composer: { setDraft: async () => false, getDraft: async () => '', focus: () => {} } }); noModel()
+  assert.deepEqual(await launch(sc), { ok: false, bound: false })
+  assert.equal(log.filter(x => x === 'notify:ql.noComposer').length, 1)
+  log = setup({ newChat: fail, composer: undefined })
+  assert.deepEqual(await launch(sc), { ok: false, bound: false }); assert.deepEqual(log, ['notify:ql.noComposerApi'])
+})
+
 test('a launch cut off by dispose (its timers cleared) does not block the plugin after re-enable', async () => {
   setup({ composer: { setDraft: async () => false, getDraft: async () => '', focus: () => {} } })
   R.ctx.setTimeout = () => () => {} // dispose cleared the timers: sleep() never resolves

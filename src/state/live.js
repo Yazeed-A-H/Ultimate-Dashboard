@@ -41,7 +41,9 @@ export function liveView(live, active = [], history = null) {
     const m = mains.get(id), on = !!m?.now || busy.has(id) || every.some(g => g.tasks.some(k => k.status === 'running'))
     // a running chat shows only its current turn's batches (still-running older ones too); an ended one keeps all, it can become `last`
     const groups = m?.turn_at != null && on ? every.filter(g => g.running || g.started >= m.turn_at - 5) : every
-    const workers = groups.flatMap(g => g.tasks.map(k => ({ g, k }))).sort((a, b) => a.g.started - b.g.started || a.k.index - b.k.index).map(({ g, k }) => {
+    // running first: the card has a height cap and scrolls, so finished Workers must not push them out of view
+    const first = k => (k.status === 'running' ? 0 : 1)
+    const workers = groups.flatMap(g => g.tasks.map(k => ({ g, k }))).sort((a, b) => first(a.k) - first(b.k) || a.g.started - b.g.started || a.k.index - b.k.index).map(({ g, k }) => {
       const blocks = blocksOf(k.last), state = workerState(k), end = state === 'running' ? null : k.ended ?? (ends(blocks) > -Infinity ? ends(blocks) : k.started)
       const u = state === 'running' ? usual(history, k.model) : null
       return { kind: 'worker', key: `${g.id}:${k.index}`, title: k.goal, state, start: k.started, end, steps: k.steps, blocks, now: state === 'running' ? k.now : null, model: k.model, index: k.index, usual: u, late: !!u && at - k.started > u.hi }

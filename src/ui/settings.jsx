@@ -7,7 +7,9 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { comboFromEvent, comboLabel, IS_MAC, isInternalJob, scheduleRaw, scheduleText, shortcutDraft, shortcutLabel, modelText } from '../state/format.js'
 import { NAV_ICONS, REFRESH } from '../state/store.js'
+import { settingsHref } from './cards.jsx'
 import { useCron, useModels, useSkills } from './data.js'
+import { errText, STATUS_AREA } from './host-compat.js'
 import { Icon } from './icon.jsx'
 import { viewName } from './page.jsx'
 import { Confirm, ModelName, SaveInput, latin, useReturnFocus } from './parts.jsx'
@@ -63,11 +65,16 @@ function KeyField({ value, onChange, exceptId, label }) {
   )
 }
 
+// The sub-pages registered in index.jsx, same ids and titles. Only the classic shell lists them in its settings rail, and nothing tells a plugin
+// whether that rail is there, so General links to them in both shells.
+const SUBPAGES = [['quick-launch', 's.quick'], ['pinned-cron', 's.pinned'], ['layouts', 's.layouts']]
+
 export function General() {
   const t = useT(), doc = useDoc(), sync = useValue($sync)
   const startOpts = [{ id: 'last', label: t('s.startLast') }, ...doc.views.map(v => ({ id: v.id, label: viewName(v, t) }))]
   return (
     <Wrap>
+      <nav className="ht-set-nav" aria-label={t('title')}>{SUBPAGES.map(([id, key]) => <button key={id} type="button" className="ht-row-link" onClick={() => host.navigate(settingsHref(id))}><span>{t(key)}</span><Icon name="chevron-right" className="ht-sec" /></button>)}</nav>
       <ListRow title={t('s.name')} description={t('s.nameD')} action={<TextPref k="name" max={60} label={t('s.name')} />} />
       <ListRow title={t('s.refresh')} description={t('s.refreshD')} action={
         <Select value={doc.prefs.refresh} onValueChange={v => R.store.setPref('refresh', v)}>
@@ -82,6 +89,7 @@ export function General() {
       <ToggleRow label={t('s.showGreet')} description={t('s.showGreetD')} checked={!doc.prefs.hideGreeting} onChange={on => R.store.setPref('hideGreeting', !on)} />
       <ListRow title={t('s.openKey')} description={latin(t('s.openKeyD'))} action={<KeyField value={doc.prefs.openKey} onChange={k => R.store.setPref('openKey', k)} label={t('s.openKey')} />} />
       <ToggleRow label={t('s.notify')} description={t('s.notifyD')} checked={doc.prefs.notifyApprovals} onChange={on => R.store.setPref('notifyApprovals', on)} />
+      {STATUS_AREA ? <ToggleRow label={t('s.chip')} description={t('s.chipD')} checked={doc.prefs.statusChip} onChange={on => R.store.setPref('statusChip', on)} /> : null}
       <ListRow title={t('s.navLabel')} description={t('s.navLabelD', { def: t('nav') })} action={<TextPref k="navLabel" placeholder={t('nav')} max={40} label={t('s.navLabel')} />} />
       <ListRow title={t('s.navIcon')} action={
         <Select value={doc.prefs.navIcon} onValueChange={v => R.store.setPref('navIcon', v)}>
@@ -215,7 +223,7 @@ export function PinnedPage() {
       <ToggleRow label={t('s.hideInt')} description={t('s.hideIntD')} checked={hide} onChange={on => R.store.setPref('hideInternal', on)} />
       <Sec desc={t('s.pinnedD')}>
         <SearchField variant="box" placeholder={t('s.searchJobs')} value={q} onChange={setQ} />
-        {cron.isLoading ? <p className="ht-set-d">{t('st.loading')}</p> : cron.error ? <p className="ht-set-d">{t('st.error')}: {String(cron.error.message || cron.error)}</p> : !all.length ? <p className="ht-set-d">{t('s.noJobs')}</p> : (
+        {cron.isLoading ? <p className="ht-set-d">{t('st.loading')}</p> : cron.error ? <p className="ht-set-d">{t('st.error')}: {errText(cron.error).slice(0, 160)}</p> : !all.length ? <p className="ht-set-d">{t('s.noJobs')}</p> : (
           <div className="ht-list-pick" style={{ maxBlockSize: '28rem' }}>
             {jobs.map(j => (
               <label key={j.job_id} className="ht-job">

@@ -50,6 +50,11 @@ test('liveView: two groups under one parent form one section, Workers ordered by
   assert.equal(v.running, 3)
 })
 
+test('liveView: running Workers come first in their section (the card scrolls), each half in batch start then index order', () => {
+  const v = view([grp('d1', 's1', true, [task(0, 'completed', { ended: 150 }), task(1, 'running'), task(2, 'interrupted', { ended: 160 }), task(3, 'running')]), grp('d2', 's1', true, [task(0, 'running', { started: 150 })], 150)], [main('s1')])
+  assert.deepEqual(v.sections[0].workers.map(w => w.key), ['d1:1', 'd1:3', 'd2:0', 'd1:0', 'd1:2'])
+})
+
 test('liveView: a group without a parent is its own section with no Main; a Main without a group is a section without Workers', () => {
   const v = view([grp('d1', null, true, [task(0, 'running')]), grp('d2', 's2', true, [task(0, 'running', { started: 120 })], 120)], [main('s2', { turn_at: 110 }), main('s3', { turn_at: 190, now: { at: 195, tools: ['terminal'] } }), main('s4')])
   assert.deepEqual(v.sections.map(s => [s.id, s.main?.key ?? null, s.workers.length]), [['s3', 's3', 0], ['s2', 's2', 1], ['d1', null, 1]]) // s4 is idle: no section shown

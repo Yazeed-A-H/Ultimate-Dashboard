@@ -4,6 +4,7 @@ import { Children, createContext, useContext, useEffect, useRef, useState } from
 import { modelParts, nearLimit, pct, shortDuration, WARN, whenText } from '../state/format.js'
 import { sparkPoints } from '../state/spark.js'
 import { isNoBackend } from './data.js'
+import { errText } from './host-compat.js'
 import { Icon } from './icon.jsx'
 import { $sync, R, useLocale, useT } from './runtime.js'
 
@@ -15,20 +16,20 @@ export function useReturnFocus(open, back) {
   return e => { e.preventDefault(); const el = back?.() || from.current; from.current = null; if (el?.isConnected) el.focus() }
 }
 
-// A destructive confirm composed from SDK parts (not ConfirmDialog, whose header can't be styled without app selectors). Opens on Confirm, like ConfirmDialog.
-export function Confirm({ open, onClose, onConfirm, title, description, confirmLabel, cancelLabel, back }) {
+// A confirm composed from SDK parts (not ConfirmDialog, whose header can't be styled without app selectors). Opens on Confirm, like ConfirmDialog, or on Cancel with `focusCancel`. Destructive unless `variant` says otherwise.
+export function Confirm({ open, onClose, onConfirm, title, description, confirmLabel, cancelLabel, back, variant = 'destructive', focusCancel }) {
   const ok = useRef(null), focusBack = useReturnFocus(open, back)
   return (
     <Dialog open={open} onOpenChange={o => { if (!o) onClose() }}>
       <DialogContent className="ht-dlg" onOpenAutoFocus={e => { e.preventDefault(); ok.current?.focus() }} onCloseAutoFocus={focusBack}>
         <DialogHeader className="ht-dh"><DialogTitle>{title}</DialogTitle><DialogDescription>{description}</DialogDescription></DialogHeader>
-        <DialogFooter><Button variant="outline" onClick={onClose}>{cancelLabel}</Button><Button variant="destructive" ref={ok} onClick={onConfirm}>{confirmLabel}</Button></DialogFooter>
+        <DialogFooter><Button variant="outline" ref={focusCancel ? ok : undefined} onClick={onClose}>{cancelLabel}</Button><Button variant={variant} ref={focusCancel ? undefined : ok} onClick={onConfirm}>{confirmLabel}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   )
 }
 
-export const CardCtx = createContext(null) // { card, size, range, show(field), limit }
+export const CardCtx = createContext(null) // { card, size, range, side (in the panel: no dialog to open), show(field) }
 export const useCard = () => useContext(CardCtx)
 
 export const toMs = v => (v == null || v === '' ? null : typeof v === 'number' ? (v < 1e12 ? v * 1000 : v) : Date.parse(v) || null)
@@ -60,8 +61,8 @@ export function StateBox({ kind, icon, title, desc, action }) {
   )
 }
 
-// One row that opens a session: Sessions, Files made and Workers history all use it. Put the `key` on the call.
-export const LinkRow = ({ id, title, children }) => <li><button type="button" className="ht-row-link" onClick={() => { if (id) host.openSession(id) }} title={title}>{children}<Icon name="chevron-right" className="ht-sec" /></button></li>
+// One row that opens a session: Sessions, Files made and Workers history all use it. Put the `key` on the call. `after`: a second button, next to the row's own one.
+export const LinkRow = ({ id, title, children, after }) => <li><button type="button" className="ht-row-link" onClick={() => { if (id) host.openSession(id) }} title={title}>{children}<Icon name="chevron-right" className="ht-sec" /></button>{after}</li>
 
 export const Empty = ({ text }) => <p className="ht-empty">{text}</p>
 
@@ -73,19 +74,19 @@ export function Q({ q, children, wait, backend }) {
   if (q.isLoading || (q.isPending && q.fetchStatus !== 'idle')) return <Skel wait={wait} />
   if (q.error && q.data === undefined) {
     if (isNoBackend(q.error)) return <Empty text={t('st.unavailable')} />
-    return <StateBox kind="error" icon="warning" title={t('st.error')} desc={String(q.error?.message || q.error).slice(0, 160)} action={<Button size="sm" variant="outline" onClick={() => q.refetch()}>{t('act.retry')}</Button>} />
+    return <StateBox kind="error" icon="warning" title={t('st.error')} desc={errText(q.error).slice(0, 160)} action={<Button size="sm" variant="outline" onClick={() => q.refetch()}>{t('act.retry')}</Button>} />
   }
   if (q.data && q.data.available === false) return <StateBox kind="unavailable" icon="warning" title={t('st.unavailable')} desc={q.data.reason} />
   if (q.data === undefined) return <Skel wait={wait} />
   return children(q.data)
 }
 
-// Footer line for a query: "Updated 2m ago", or the stale marker when the last refetch failed.
-export function Updated({ q, extra }) {
+// Footer line for a query: "Updated 2m ago", or the stale marker when the last refetch failed. `k`: another sentence, for data whose own age is not known.
+export function Updated({ q, extra, k }) {
   const t = useT(), { ago } = useTime()
   if (!q?.dataUpdatedAt) return extra ? <>{extra}</> : null
   const stale = !!q.error
-  return <>{extra}<span data-stale={stale ? 'true' : undefined}>{t(stale ? 'st.stale' : 'st.updated', { t: ago(q.dataUpdatedAt) })}</span></>
+  return <>{extra}<span data-stale={stale ? 'true' : undefined}>{t(k || (stale ? 'st.stale' : 'st.updated'), { t: ago(q.dataUpdatedAt) })}</span></>
 }
 
 export function Tone({ tone, children, title }) { return <span className="ht-st" data-tone={tone} title={title}><span className="ht-dot" aria-hidden="true" />{children}</span> }

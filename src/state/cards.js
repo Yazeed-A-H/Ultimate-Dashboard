@@ -27,6 +27,8 @@ const DEFS = [
   ['skills', 'library', ['m', 'l', 'xl'], 'l', [fields('recent', 'added', 'unused')]],
   ['spend', 'credit-card', ['m', 'l', 'xl'], 'm', [RANGE]],
   ['activity', 'history', ['m', 'l', 'xl'], 'l', [RANGE]],
+  ['inbox', 'inbox', ['m', 'l', 'xl'], 'l', []],
+  ['projects', 'project', ['m', 'l', 'xl'], 'm', [fields('tokens', 'cost')]],
   ['live', 'broadcast', ['l', 'xl'], 'l', []]
 ]
 // Cards the user can add many times. A stored instance id is `<base>~<6 chars [a-z0-9]>`; the bare base id is the TYPE and is never stored.
