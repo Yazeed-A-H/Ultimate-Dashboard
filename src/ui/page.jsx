@@ -5,16 +5,17 @@ import {
   host, Input, SearchField, SegmentedControl, Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
   Checkbox, Textarea, useQueryClient, useValue
 } from '@hermes/plugin-sdk'
-import { Component, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Component, createContext, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { atCap, baseId, CARDS, getCard, hasOption, RANGES } from '../state/cards.js'
 import { anyFailed, comboLabel, greetingKey, holdFor, IS_MAC, isInternalJob, shortcutLabel, WARN } from '../state/format.js'
 import { stripMode } from '../state/store.js'
 import { BODIES, settingsHref } from './cards.jsx'
 import { useCron, useModels, useSkills } from './data.js'
+import { hasPanel, pageKeysOff } from './host-compat.js'
 import { Icon } from './icon.jsx'
 import { Auto, CardCtx, Confirm, ModelName, SaveInput, useReturnFocus } from './parts.jsx'
 import { launch } from './quick.js'
-import { $dlg, $editing, $sync, isRtl, menuDir, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
+import { $dlg, $editing, $sync, ID, isRtl, menuDir, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
 
 const $announce = atom(null) // { key, vars }: translated at render, so a locale change re-translates it
 const $grab = atom(null) // { id, from } while a card is held with the keyboard
@@ -26,6 +27,10 @@ const say = (key, vars) => {
   $announce.set(null)
   sayOff = R.ctx.setTimeout(() => { $announce.set({ key, vars }); sayOff = R.ctx.setTimeout(() => $announce.set(null), 3000) }, 30)
 }
+// True inside the side panel. The panel shows the dashboard and does not edit it: Hermes keeps it mounted while the page is open, so both would answer
+// to the one edit session and open every dialog twice. Its element ids get their own prefix for the same reason.
+const Side = createContext(false)
+const usePre = () => (useContext(Side) ? 'htp' : 'ht')
 export const viewName = (v, t) => v.name || (v.nameKey ? t(v.nameKey) : '')
 const cardTitle = (c, t, r) => c.options?.title || r?.title || t('card.' + baseId(c.id))
 
@@ -54,7 +59,7 @@ function RefreshButton() {
 }
 
 function Header() {
-  const t = useT(), locale = useLocale(), doc = useDoc(), editing = useValue($editing)
+  const t = useT(), locale = useLocale(), doc = useDoc(), editing = useValue($editing), side = useContext(Side)
   const g = t(greetingKey(new Date().getHours()))
   const date = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   return (
@@ -68,9 +73,12 @@ function Header() {
           {RANGES.map(r => <button key={r} type="button" aria-pressed={doc.prefs.range === r} onClick={() => R.store.setPref('range', r)}>{t('range.' + r)}</button>)}
         </div>
         <RefreshButton />
-        <Button variant="outline" size="sm" onClick={() => { R.store.beginEdit(); $dlg.set({ kind: 'gallery' }) }}><Icon name="add" /><span>{t('act.cards')}</span></Button>
-        <Button variant="outline" size="sm" className="ht-off" data-edit-btn="" aria-disabled={editing || undefined} onClick={() => { if (!editing) R.store.beginEdit() }}><Icon name="edit" /><span>{t('act.editLayout')}</span></Button>
+        {side ? null : <>
+          <Button variant="outline" size="sm" onClick={() => { R.store.beginEdit(); $dlg.set({ kind: 'gallery' }) }}><Icon name="add" /><span>{t('act.cards')}</span></Button>
+          <Button variant="outline" size="sm" className="ht-off" data-edit-btn="" aria-disabled={editing || undefined} onClick={() => { if (!editing) R.store.beginEdit() }}><Icon name="edit" /><span>{t('act.editLayout')}</span></Button>
+        </>}
         <Button variant="outline" size="sm" onClick={() => { if (R.store.isEditing()) R.store.commitEdit(); host.navigate(settingsHref()) }}><Icon name="settings-gear" /><span>{t('act.settings')}</span></Button>
+        {!side && hasPanel() ? <Button variant="outline" size="sm" aria-label={t('act.beside')} title={t('act.beside')} onClick={() => { if (R.store.isEditing()) R.store.commitEdit(); openPanel() }}><Icon name="split-horizontal" /></Button> : null}
       </div>
     </header>
   )
@@ -78,7 +86,7 @@ function Header() {
 
 // ---------- quick launch ----------
 function QuickLaunch() {
-  const t = useT(), doc = useDoc(), skills = useSkills()
+  const t = useT(), doc = useDoc(), skills = useSkills(), pre = usePre()
   const [extra, setExtra] = useState('')
   const go = async sc => { const r = await launch(sc, extra); if (r?.ok && extra) setExtra('') }
   useEffect(() => { if (!doc.shortcutsSeeded && skills.data?.length) R.store.seedShortcuts(skills.data) }, [doc.shortcutsSeeded, skills.data])
@@ -88,9 +96,9 @@ function QuickLaunch() {
   const model = sc => sc.model || doc.prefs.defaultModel?.model // "Hermes default" is the silent default, so it is not printed
   const desc = Object.fromEntries((skills.data || []).map(s => [s.name, s.description]))
   return (
-    <section className="ht-ql" aria-labelledby="ht-ql-t">
-      <div className="ht-ql-cap"><h2 id="ht-ql-t" className="ht-ql-t"><Icon name="zap" />{t('ql.title')}</h2><Button variant="ghost" size="icon-xs" aria-label={t('ql.settings')} title={t('ql.settings')} onClick={() => host.navigate(settingsHref('quick-launch'))}><Icon name="settings-gear" /></Button></div>
-      {list.length ? <Textarea className="ht-textarea ht-ql-in" rows={2} dir="auto" maxLength={4000} value={extra} onChange={e => setExtra(e.target.value)} aria-label={t('ql.extraL')} placeholder={t('ql.extraP')} /> : null}
+    <section className="ht-ql" aria-labelledby={`${pre}-ql-t`}>
+      <div className="ht-ql-cap"><h2 id={`${pre}-ql-t`} className="ht-ql-t"><Icon name="zap" />{t('ql.title')}</h2><Button variant="ghost" size="icon-xs" aria-label={t('ql.settings')} title={t('ql.settings')} onClick={() => host.navigate(settingsHref('quick-launch'))}><Icon name="settings-gear" /></Button></div>
+      {list.length ? <Textarea className="ht-textarea ht-ql-in" rows={2} dir={extra.trim() ? 'auto' : menuDir()} maxLength={4000} value={extra} onChange={e => setExtra(e.target.value)} aria-label={t('ql.extraL')} placeholder={t('ql.extraP')} /> : null}
       {list.length ? (
         <div className="ht-ql-list" data-mode={mode} style={{ '--n': Math.max(1, shown.length) }}>
           {shown.map(sc => (
@@ -119,7 +127,7 @@ function QuickLaunch() {
 
 // ---------- views ----------
 function ViewTabs() {
-  const t = useT(), doc = useDoc()
+  const t = useT(), doc = useDoc(), side = useContext(Side), pre = usePre()
   const tabs = useRef(null)
   const onKey = e => {
     if (e.target.getAttribute('role') !== 'tab') return // the ⋯ menu (and its portal) bubbles here too
@@ -136,17 +144,17 @@ function ViewTabs() {
         <div className="ht-vlist" role="tablist" aria-label={t('views.label')} ref={tabs} onKeyDown={onKey}>
           {doc.views.map(v => (
             <div key={v.id} className="ht-vt" role="presentation" data-active={v.id === doc.activeView || undefined}>
-              <button type="button" role="tab" id={`ht-tab-${v.id}`} aria-controls="ht-grid" aria-selected={v.id === doc.activeView} tabIndex={v.id === doc.activeView ? 0 : -1} className="ht-vtab" onClick={() => R.store.setActiveView(v.id)}><bdi dir="auto">{viewName(v, t)}</bdi></button>
-              <DropdownMenu dir={menuDir()}>
+              <button type="button" role="tab" id={`${pre}-tab-${v.id}`} aria-controls={`${pre}-grid`} aria-selected={v.id === doc.activeView} tabIndex={v.id === doc.activeView ? 0 : -1} className="ht-vtab" onClick={() => R.store.setActiveView(v.id)}><bdi dir="auto">{viewName(v, t)}</bdi></button>
+              {side ? null : <DropdownMenu dir={menuDir()}>
                 <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-xs" className="ht-vt-m" data-ht-vm={v.id} aria-label={t('views.menu', { name: viewName(v, t) })}><Icon name="ellipsis" /></Button></DropdownMenuTrigger>
                 <DropdownMenuContent align="start">
                   <DropdownMenuItem onSelect={() => $dlg.set({ kind: 'rename', id: v.id })}>{t('act.rename')}</DropdownMenuItem>
                   <DropdownMenuItem variant="destructive" disabled={doc.views.length <= 1} onSelect={() => $dlg.set({ kind: 'delete', id: v.id })}>{t('act.delete')}</DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>}
             </div>))}
         </div>
-        <Button variant="ghost" size="icon-xs" aria-label={t('views.add')} title={t('views.add')} onClick={() => $dlg.set({ kind: 'view' })}><Icon name="add" /></Button>
+        {side ? null : <Button variant="ghost" size="icon-xs" aria-label={t('views.add')} title={t('views.add')} onClick={() => $dlg.set({ kind: 'view' })}><Icon name="add" /></Button>}
       </div>
     </div>
   )
@@ -223,7 +231,7 @@ function EditBar() {
 
 // Scroll to a card just added; focus: move keyboard focus there (when the control that added it is gone).
 const reveal = (id, focus) => R.ctx.setTimeout(() => {
-  const el = document.querySelector(`.ht [data-card-id="${CSS.escape(id)}"]`)
+  const el = document.querySelector(`[data-ht-root] [data-card-id="${CSS.escape(id)}"]`)
   if (!el) return
   el.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   if (focus) { el.tabIndex = -1; el.focus({ preventScroll: true }) }
@@ -323,9 +331,9 @@ function CardMenu({ c, title }) {
 }
 
 function CardInner({ c }) {
-  const t = useT(), editing = useValue($editing), grab = useValue($grab)
+  const t = useT(), side = useContext(Side), editing = useValue($editing) && !side, grab = useValue($grab), pre = usePre()
   const def = getCard(c.id), r = BODIES[baseId(c.id)]()
-  const title = cardTitle(c, t, r), hid = `ht-c-${c.id}`
+  const title = cardTitle(c, t, r), hid = `${pre}-c-${c.id}`
   return (
     <section className="ht-card" data-card-id={c.id} data-size={c.size} data-density={c.options.density || undefined} data-grabbed={grab?.id === c.id ? 'true' : undefined} aria-labelledby={hid}>
       <div className="ht-card-h">
@@ -345,13 +353,13 @@ function CardInner({ c }) {
 }
 
 function CardFrame({ c }) {
-  const doc = useDoc(), t = useT()
+  const doc = useDoc(), t = useT(), side = useContext(Side)
   const range = hasOption(c.id, 'range') && c.options.range ? c.options.range : doc.prefs.range
   // Cards are mutated in place by the store (size/reset), so key on the values, not the object.
-  const value = useMemo(() => ({ card: c, size: c.size, range, show: f => !c.options.fields || c.options.fields.includes(f) }), [c, c.size, c.options, range])
+  const value = useMemo(() => ({ card: c, size: c.size, range, side, show: f => !c.options.fields || c.options.fields.includes(f) }), [c, c.size, c.options, range, side])
   return (
     <CardCtx.Provider value={value}>
-      <Boundary fallback={(err, retry) => <section className="ht-card" data-size={c.size} data-card-id={c.id}><div className="ht-state" data-kind="error"><p className="ht-state-t">{cardTitle(c, t)}</p><p className="ht-state-d">{String(err?.message || err).slice(0, 160)}</p><Button size="sm" variant="outline" onClick={retry}>{t('act.retry')}</Button>{R.store.isEditing() ? <Button size="sm" variant="ghost" onClick={() => R.store.removeCard(c.id)}>{t('edit.remove')}</Button> : null}</div></section>}>
+      <Boundary fallback={(err, retry) => <section className="ht-card" data-size={c.size} data-card-id={c.id}><div className="ht-state" data-kind="error"><p className="ht-state-t">{cardTitle(c, t)}</p><p className="ht-state-d">{String(err?.message || err).slice(0, 160)}</p><Button size="sm" variant="outline" onClick={retry}>{t('act.retry')}</Button>{!side && R.store.isEditing() ? <Button size="sm" variant="ghost" onClick={() => R.store.removeCard(c.id)}>{t('edit.remove')}</Button> : null}</div></section>}>
         <CardInner c={c} />
       </Boundary>
     </CardCtx.Provider>
@@ -493,13 +501,24 @@ function CardOptions() {
   )
 }
 
-export function DashboardPage() {
-  const t = useT(), doc = useDoc(), editing = useValue($editing), msg = useValue($announce), sync = useValue($sync)
+// The dashboard as a tab in the panel beside the chat (redesigned shell, see hasPanel). Calling it again brings the open tab to the front.
+let closeSide = null
+export function openPanel() {
+  const p = R.store.get().prefs
+  closeSide = host.openWorkspace(ID, { surface: 'tool-panel', title: p.navLabel || R.t('nav'), tabLead: () => <Icon name={p.navIcon} />, render: () => <DashboardPage side />, onClose: () => { closeSide = null } })
+  // The panel belongs to a chat: on any other page Hermes keeps it mounted but off screen, so bring the chat back.
+  const sid = host.state.focusedStoredSessionId.get(), at = location.hash.split('?')[0]
+  if (!sid) { if (at && at !== '#/') host.navigate('/') } else if (at !== `#/${encodeURIComponent(sid)}`) host.openSession(sid)?.catch?.(() => {})
+}
+export const closePanel = () => closeSide?.()
+
+export function DashboardPage({ side = false }) {
+  const t = useT(), doc = useDoc(), editing = useValue($editing) && !side, msg = useValue($announce), sync = useValue($sync)
   useMounted()
   const [, tick] = useReducer(n => n + 1, 0)
   useEffect(() => R.ctx.setInterval(tick, 30000), []) // keeps "Updated 2m ago", the greeting and the date current
-  // Opening the page starts on the chosen view; 'last' keeps whichever was active.
-  useEffect(() => { const sv = R.store.get().prefs.startView; if (sv !== 'last' && !R.store.isEditing()) R.store.setActiveView(sv) }, [])
+  // Opening the page starts on the chosen view; 'last' keeps whichever was active. The panel shows the view the user was looking at.
+  useEffect(() => { if (side) return; const sv = R.store.get().prefs.startView; if (sv !== 'last' && !R.store.isEditing()) R.store.setActiveView(sv) }, [])
   // Edit mode in: focus the edit bar's first control; out: back to the Edit button. Only when focus is not somewhere else (a dialog, a field).
   const wasEditing = useRef(editing)
   useEffect(() => {
@@ -510,35 +529,37 @@ export function DashboardPage() {
     R.ctx.setTimeout(() => document.querySelector(editing ? '.ht-editbar button' : '.ht-hero [data-edit-btn]')?.focus(), 0)
   }, [editing])
   if (!doc) return null
-  const view = doc.views.find(v => v.id === doc.activeView) || doc.views[0]
-  return (
-    <div className={`ht${editing ? ' ht-editing' : ''}`} data-ht-root="">
+  const view = doc.views.find(v => v.id === doc.activeView) || doc.views[0], pre = side ? 'htp' : 'ht'
+  return <Side.Provider value={side}>
+    <div className={`ht${editing ? ' ht-editing' : ''}`} {...{ [side ? 'data-ht-panel' : 'data-ht-root']: '' }}>
       <div className="ht-in">
         <Header />
         {sync.backend === 'off' ? <p className="ht-banner" role="status"><Icon name="plug" /><span>{t('st.backend')}</span></p> : null}
-        {!doc.prefs.hintDismissed && !editing ? <p className="ht-banner" data-kind="hint" role="note"><Icon name="sparkle" /><span>{t('hint.first')}</span><Button variant="ghost" size="icon-xs" aria-label={t('act.dismiss')} title={t('act.dismiss')} onClick={() => R.store.setPref('hintDismissed', true)}><Icon name="close" /></Button></p> : null}
-        {!editing ? <JobOffer /> : null}
+        {!doc.prefs.hintDismissed && !editing && !side ? <p className="ht-banner" data-kind="hint" role="note"><Icon name="sparkle" /><span>{t('hint.first')}</span><Button variant="ghost" size="icon-xs" aria-label={t('act.dismiss')} title={t('act.dismiss')} onClick={() => R.store.setPref('hintDismissed', true)}><Icon name="close" /></Button></p> : null}
+        {!editing && !side ? <JobOffer /> : null}
         <QuickLaunch />
         <ViewTabs />
         {editing ? <EditBar /> : null}
-        <div className="ht-grid" id="ht-grid" role="tabpanel" aria-labelledby={`ht-tab-${view.id}`}>
+        <div className="ht-grid" id={`${pre}-grid`} role="tabpanel" aria-labelledby={`${pre}-tab-${view.id}`}>
           {view.cards.map(c => <CardFrame key={c.id} c={c} />)}
         </div>
-        {!view.cards.length ? <p className="ht-empty">{t('view.empty')} <button type="button" className="ht-link" onClick={() => { R.store.beginEdit(); $dlg.set({ kind: 'gallery' }) }}>{t('gal.title')}</button></p> : null}
+        {!view.cards.length ? <p className="ht-empty">{t('view.empty')} {side ? null : <button type="button" className="ht-link" onClick={() => { R.store.beginEdit(); $dlg.set({ kind: 'gallery' }) }}>{t('gal.title')}</button>}</p> : null}
       </div>
       <div className="ht-vh" aria-live="polite" role="status">{msg ? t(msg.key, msg.vars) : ''}</div>
-      <Gallery />
-      <CardOptions />
-      <NewViewDialog />
-      <ViewMenuDialogs />
+      {side ? null : <>
+        <Gallery />
+        <CardOptions />
+        <NewViewDialog />
+        <ViewMenuDialogs />
+      </>}
     </div>
-  )
+  </Side.Provider>
 }
 
-// Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z while editing. Not while typing in a field.
+// Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z while editing. Not while typing in a field or while a dialog or menu is open.
 export function onEditKeys(e) {
   if (!R.store.isEditing() || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z' || !document.querySelector('[data-ht-root]')) return
-  if (e.target.closest?.('input, textarea, [contenteditable="true"]')) return
+  if (pageKeysOff(e.target)) return
   e.preventDefault()
   if (e.shiftKey) R.store.redo(); else R.store.undo()
 }

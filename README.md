@@ -25,13 +25,15 @@ Enable the plugin in every Hermes profile that should show data. Other install m
 | Card | What it shows |
 | --- | --- |
 | Needs my approval | Commands waiting in running sessions, shown in full, and questions a session asked you. A command is answered only when you click, with Approve once or Reject, never "always". |
-| Sessions | Sessions working now, then your latest ones. |
-| Scheduled jobs | Every scheduled job with its last and next run, pinned jobs first, and a timeline of the next 7 days. |
+| Sessions | Sessions working now, then your latest ones. At Large and Full width a running session, other than the one open in this window, has a Stop button, behind a confirm. |
+| Scheduled jobs | Every scheduled job with its last and next run, pinned jobs first, and a timeline of the next 7 days. At Large and Full width you can pause or resume a job, behind a confirm. |
 | Job result | The latest output of a scheduled job you pick. Add one card per job. |
-| Usage | Plan usage per provider (from `hermes usage`), with the one nearest its limit first. |
+| Usage | Plan usage per provider (from Hermes' own reading, or `hermes usage` when it has none), with the one nearest its limit first. |
 | Spend | Tokens and estimated cost by model, and the biggest sessions. |
 | Activity | Recent tool calls, and which tools fail most. |
-| Live tasks | What the main agent and each Worker are doing right now, with a progress bar per Worker. |
+| Inbox | Results of the scheduled jobs that deliver to the Hermes Inbox, with the unread count and Hermes' one-line preview. A click opens that session. |
+| Projects | Your Hermes projects by last activity, with sessions, tokens and cost. |
+| Live tasks | What the main agent and each Worker are doing right now, with a progress bar per Worker. A running Worker can be stopped, behind a confirm. |
 | Health | One light for the gateway, platforms, scheduled jobs, MCP servers, usage and disk, with what to fix first. |
 | Services | Gateway, platforms and version. |
 | Machine | CPU, memory, disk and uptime, with a warning when the load is high. |
@@ -39,9 +41,11 @@ Enable the plugin in every Hermes profile that should show data. Other install m
 | Agent memory | How full `MEMORY.md` and `USER.md` are against their limits, and when they last changed. Never their text. |
 | Skills | Skills by origin, the ones you never use, and what you used or added lately. |
 | Files made | Files the agent made in sessions, with a count. |
-| Workers | Delegated Workers running now, then earlier ones. |
+| Workers | Delegated Workers running now, then earlier ones. A running Worker can be stopped, behind a confirm. |
 
 Quick launch sits above the cards: shortcuts that type a skill or a prompt into a new chat. Nothing is sent until you press Send.
+
+A button in the Hermes status bar shows a health light and how many approvals and questions wait for you; a click opens the dashboard. It is on by default; the switch is **Show in the status bar** in **Settings → Plugins → Ultimate Dashboard**. In the redesigned Hermes, **Open beside the chat** (page header or command palette) shows the same dashboard in the side panel, in one column while the panel is narrow, and without layout editing.
 
 ## Layout
 
@@ -65,11 +69,13 @@ Quick launch sits above the cards: shortcuts that type a skill or a prompt into 
 
 ## Privacy and disclosures
 
-No telemetry, no third-party servers. The page talks only to your Hermes gateway. The one outside contact is indirect: the Usage card runs `hermes usage` on the gateway, which asks each signed-in provider for your plan usage.
+No telemetry, no third-party servers. The page talks only to your Hermes gateway. Outside contact is only indirect: for plan usage (Usage and Health cards) Hermes, on the gateway, asks the providers you are signed in to; the plugin reads Hermes' own reading and runs `hermes usage` only for a provider that has none. The same read can make Hermes refresh its model lists and prices.
 
-The backend reads `state.db` read-only, scheduled job output files in `cron/output` (read only), the size, modified time and character count of `memories/MEMORY.md` and `memories/USER.md` (never their text) with your memory settings, the dates in `skills/.usage.json`, Hermes' Worker transcripts in `cache/delegation/live` (read only: goals, tool names and one-line command previews, never result text), and machine stats with `psutil`, and keeps the layout in `plugin-data/ultimate-dashboard/state.json`. Anyone signed in to your dashboard can see the session titles, file paths, Worker goals and command previews the cards show. A layout export includes your shortcut prompt text.
+Apart from its own layout and the chats you open with Quick launch, the plugin changes something in Hermes only on your click: Approve or Reject on an approval, and Pause, Resume or Stop after a confirm.
 
-The full list (RPC methods, shell command, reads, storage, background timers) is in [plugin/README.md](plugin/README.md#disclosure-what-the-plugin-reads-runs-stores-and-sends).
+The backend reads `state.db` read-only, scheduled job output files in `cron/output` (read only), the size, modified time and character count of `memories/MEMORY.md` and `memories/USER.md` (never their text) with your memory settings, the dates in `skills/.usage.json`, Hermes' Worker transcripts in `cache/delegation/live` (read only: goals, tool names and one-line command previews, never result text), and machine stats with `psutil`, and keeps the layout in `plugin-data/ultimate-dashboard/state.json`. Anyone signed in to your dashboard can see the session titles, file paths, Worker goals, command previews, Inbox previews and project names the cards show, and can use those buttons. A layout export includes your shortcut prompt text.
+
+The full list (RPC methods, actions, shell command, reads, storage, background timers and events) is in [plugin/README.md](plugin/README.md#disclosure-what-the-plugin-reads-runs-stores-and-sends).
 
 ## Compatibility
 

@@ -1,6 +1,26 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { pushSample, sparkPoints } from '../src/state/spark.js'
+import { pushSample, restoreHistory, sparkPoints } from '../src/state/spark.js'
+
+test('pushSample: samples older than 6 hours drop out', () => {
+  const H = 3600
+  assert.deepEqual(pushSample([[0, 1], [H, 2], [6 * H, 3]], 7 * H, 4), [[H, 2], [6 * H, 3], [7 * H, 4]]) // exactly 6 h old stays
+  assert.deepEqual(pushSample([[0, 1], [10, 2]], 30 * H, 3), [[30 * H, 3]])
+})
+
+test('restoreHistory: the same machine gets its valid, older samples back', () => {
+  const cpu = [[10, 1], [20, 2.5]], mem = [[10, 50], [20, 51]]
+  assert.deepEqual(restoreHistory({ host: 'a', cpu, mem }, 'a', 30), { host: 'a', cpu, mem })
+  assert.deepEqual(restoreHistory({ host: 'b', cpu, mem }, 'a', 30), { host: 'a', cpu: [], mem: [] }) // another gateway machine
+})
+
+test('restoreHistory: corrupt storage never throws and never blocks new samples', () => {
+  const empty = { host: 'a', cpu: [], mem: [] }
+  for (const raw of [null, undefined, 5, 'x', [], {}, { host: 'a' }, { host: 'a', cpu: 'x', mem: {} }, { host: 'a', cpu: [null, 1, [], [1], ['1', 2], [1, null], [NaN, 1], [1, -1], [1, 101], [1, 2, 3]], mem: null }]) assert.deepEqual(restoreHistory(raw, 'a', 100), empty, JSON.stringify(raw))
+  // a stored time in the future (clock moved, or a bad value) would make pushSample refuse everything after it
+  assert.deepEqual(restoreHistory({ host: 'a', cpu: [[10, 1], [1e12, 2], [30, 3], [20, 4]], mem: [] }, 'a', 100).cpu, [[10, 1], [30, 3]]) // out of order is dropped too
+  assert.equal(restoreHistory({ host: 'a', cpu: Array.from({ length: 500 }, (_, i) => [i, 1]), mem: [] }, 'a', 1000).cpu.length, 60)
+})
 
 test('pushSample: caps, dedupes by time, ignores bad input, never mutates', () => {
   let b = []

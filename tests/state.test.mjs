@@ -10,7 +10,7 @@ const ids = s => s.activeView().cards.map(c => c.id)
 
 test('cards: proto ids never resolve; options sanitized', () => {
   assert.equal(getCard('__proto__'), undefined)
-  assert.equal(CARDS.length, 16)
+  assert.equal(CARDS.length, 18)
   assert.deepEqual(CARDS.filter(c => c.multi).map(c => c.id), ['job-result'])
   assert.deepEqual(sanitizeOptions('recent-files', { range: '7d', fields: ['type', 'bogus', 'type'], title: '  x  ', evil: 1 }), { range: '7d', fields: ['type'], title: 'x' })
   assert.deepEqual(sanitizeOptions('services', { range: '7d' }), {}) // services has no range
@@ -133,10 +133,10 @@ test('import: corrupt changes nothing; unknown cards ignored and reported', () =
     assert.equal(s.importJSON(bad).ok, false, bad.slice(0, 20))
   }
   assert.equal(JSON.stringify(s.get()), before)
-  const doc = defaults(); doc.views[0].cards.push({ id: 'projects', size: 'm' }, { id: '__proto__' })
+  const doc = defaults(); doc.views[0].cards.push({ id: 'no-such-card', size: 'm' }, { id: '__proto__' })
   const r = s.importJSON(JSON.stringify(doc))
   assert.equal(r.ok, true)
-  assert.deepEqual(r.ignored.map(x => x.id), ['projects', '__proto__'])
+  assert.deepEqual(r.ignored.map(x => x.id), ['no-such-card', '__proto__'])
 })
 
 test('import accepts the earlier export format, version 6', () => {

@@ -7,6 +7,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from test_api import load
 
@@ -80,6 +81,24 @@ class ActivityTest(unittest.TestCase):
         self.assertEqual(set(out["feed"][0]), {"tool", "session_id", "session_title", "at", "ok"})
         self.assertEqual(set(out["tools"][0]), {"tool", "calls", "failed"})
         self.assertNotIn("SECRET", json.dumps(out))
+
+    def test_never_scans_all_messages(self):
+        # Hermes has no index that starts with timestamp or role: only a seek per session keeps the cost on the window instead of on the whole history.
+        self.db.executescript("CREATE INDEX idx_messages_session ON messages(session_id, timestamp); CREATE INDEX idx_messages_session_active ON messages(session_id, active, timestamp);")
+        self.add({"exit_code": 0})
+        ran, real = [], self.api._db
+
+        def traced():
+            conn = real()
+            conn.set_trace_callback(ran.append)
+            return conn
+        with mock.patch.object(self.api, "_db", traced):
+            self.assertEqual(self.api.activity(days="7")["calls"], 1)
+        self.assertGreaterEqual(len(ran), 2)
+        for sql in ran:
+            plan = " / ".join(r[3] for r in self.db.execute("EXPLAIN QUERY PLAN " + sql))
+            self.assertRegex(plan, r"SEARCH m USING (COVERING )?INDEX idx_messages_session\w* \(session_id=\?")
+            self.assertNotIn("SCAN m ", plan + " ")
 
     def test_old_schema_is_unavailable(self):
         self.db.executescript("ALTER TABLE messages RENAME TO m2; CREATE TABLE messages (id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL);")

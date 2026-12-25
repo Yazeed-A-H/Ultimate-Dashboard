@@ -60,6 +60,28 @@ test('cron', () => {
   assert.equal(one({ cron: [job({ last_status: 'error', name: '' })] }, 'cron')[0].name, 'j1')
 })
 
+test('cron: a one-shot that cannot run again stops counting once its failure is older than 7 days', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z'), H = 36e5, DAY = 24 * H
+  const level = (age, o = {}) => run({ now, cron: [job({ schedule: 'once at 2026-12-01 10:00', next_run_at: null, last_status: 'error', last_run_at: new Date(now - age).toISOString(), ...o })] }).level
+  assert.equal(level(6 * DAY + 23 * H), 'bad')
+  assert.equal(level(7 * DAY), 'bad') // exactly 7 days is not older than 7 days
+  assert.equal(level(7 * DAY + 1000), 'ok')
+  assert.equal(level(8 * DAY, { schedule: 'once in 30m' }), 'ok')
+  assert.equal(level(8 * DAY, { last_status: 'cancelled' }), 'ok') // the amber states end the same way
+  // it can still run: counts, however old
+  assert.equal(level(30 * DAY, { next_run_at: new Date(now + H).toISOString() }), 'bad')
+  // recurring jobs never expire, also when Hermes could not compute the next run (state error)
+  for (const schedule of ['0 4 * * *', 'every 15m', '?']) assert.equal(level(30 * DAY, { schedule }), 'bad', schedule)
+  assert.equal(level(30 * DAY, { schedule: '0 4 * * *', state: 'error' }), 'bad')
+  // no readable failure time: never hidden on a guess
+  for (const last_run_at of [null, undefined, 'soon']) assert.equal(level(0, { last_run_at }), 'bad', String(last_run_at))
+  // disabled: ignored at any age, as before
+  for (const age of [H, 30 * DAY]) assert.equal(level(age, { enabled: false, state: 'completed' }), 'ok')
+  // Hermes writes local time with microseconds and an offset
+  assert.equal(level(0, { last_run_at: '2026-12-18T14:59:59.123456+03:00' }), 'ok')
+  assert.equal(level(0, { last_run_at: '2026-12-18T15:00:01.123456+03:00' }), 'bad')
+})
+
 test('mcp', () => {
   const m = (o) => one({ mcp: [{ name: 's', transport: 'http', status: 'connected', ...o }] }, 'mcp').map(i => [i.sev, i.detail, i.fix])
   assert.deepEqual(m({ needs_auth: true }), [[1, 'auth', 'capabilities']])

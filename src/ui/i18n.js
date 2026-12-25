@@ -50,7 +50,7 @@ const en = {
   'act.calls': P('en', { one: '{n} call', other: '{n} calls' }), 'act.failed': P('en', { other: '{n} failed' }), 'act.recent': 'Recent calls', 'act.ok': 'OK', 'act.fail': 'Failed', 'act.none': 'No tool calls in this range.',
   'more.n': P('en', { other: '+{n} more' }), 'more.less': 'Show less',
   's.quick': 'Quick launch', 's.pinned': 'Pinned scheduled jobs', 's.layouts': 'Layouts',
-  's.name': 'Your name', 's.nameD': 'Optional. Shown in the greeting.', 's.refresh': 'Refresh cards', 's.refreshD': 'How often cards fetch new data. Approvals are always checked in the background, even with "Only when I press Refresh": every 15 seconds while a session is waiting, otherwise every minute, so you never miss a waiting command.',
+  's.name': 'Your name', 's.nameD': 'Optional. Shown in the greeting.', 's.refresh': 'Refresh cards', 's.refreshD': 'How often cards fetch new data. Approvals are still checked with "Only when I press Refresh", while the approvals card or the status-bar button is on screen: every 15 seconds while a session is waiting, otherwise every minute.',
   's.start': 'Start view', 's.startD': 'The view shown when you open the dashboard.', 's.startLast': 'Last used', 's.openKey': 'Keyboard shortcut to open the dashboard', 's.openKeyD': 'Optional. Needs Cmd (Ctrl on Windows and Linux) plus a key. If Hermes already uses the combination, the Hermes shortcut runs instead.',
   's.notify': 'Notify me about new approvals', 's.notifyD': 'Sends a message when a command needs your approval, once per request. Off by default.', 'ap.new': 'Needs your approval', 'ap.newT': 'Needs your approval: {text}',
   's.navLabel': 'Sidebar name', 's.navLabelD': 'Leave empty to use "{def}" in your language.', 's.navIcon': 'Sidebar icon', 's.sync': 'Backend and sync', 's.syncOn': 'Connected · version {v}. Your layout syncs across Desktop and the Webapp.',
@@ -66,7 +66,7 @@ const en = {
   's.import': 'Import', 's.importD': 'Paste an export, then press Apply.', 's.importWarn': 'Importing replaces your views, templates, shortcuts, pinned jobs and settings.', 's.imported': 'Imported.', 's.ignored': P('en', { one: '{n} unknown item was skipped.', other: '{n} unknown items were skipped.' }),
   'imp.empty': 'Paste an export first.', 'imp.tooLarge': 'That text is too large.', 'imp.notJson': 'That is not valid JSON.', 'imp.version': 'This export is from an unsupported version.', 'imp.noViews': 'The export has no views.', 'imp.notObject': 'That is not an Ultimate Dashboard export.', 'imp.tooManyViews': 'The export has too many views.', 'imp.badView': 'A view in the export is broken.', 'imp.invalid': 'The export is broken.',
   's.reset': 'Reset', 's.resetLayout': 'Reset layout', 's.resetLayoutD': 'Views go back to the default. Your settings, shortcuts, pinned jobs and templates stay.', 's.resetAll': 'Reset all', 's.resetAllD': 'Everything goes back to the default, and your saved templates are deleted.', 's.resetAllQ': 'Reset everything?', 's.resetLayoutQ': 'Reset the layout?', 's.deleteViewQ': 'Delete "{name}"?', 's.deleteViewD': 'The view and its card layout are deleted.', 's.applyTplQ': 'Apply to "{name}"?', 's.applyTplD': 'The template replaces the cards in the current view.', 'cron.unverified': 'Delivery unverified', 's.done': 'Done.',
-  's.about': 'About', 's.aboutD': 'Ultimate Dashboard reads Hermes state through the plugin SDK and its own backend: sessions (read-only), scheduled jobs, approvals you answer, hermes usage, and machine stats via psutil. The page talks only to your Hermes gateway; the Usage card runs hermes usage there, which asks your providers for plan usage.',
+  's.about': 'About', 's.aboutD': 'Ultimate Dashboard reads Hermes state through the plugin SDK and its own backend: sessions, scheduled jobs, the Inbox, projects, approvals you answer, plan usage, and machine stats via psutil. It pauses or resumes a job, or stops a session or a Worker, only when you click and confirm. The page talks only to your Hermes gateway; for plan usage Hermes asks your providers there.',
   'sync.conflict': 'Another window changed the layout, so this page now shows that version.', 
   'act.editLayout': 'Edit layout', 'act.settings': 'Settings', 'act.dismiss': 'Dismiss', 'ql.settings': 'Quick launch settings', 'ql.typed': 'Typed into the chat. Nothing is sent until you press Send.', 'views.menu': 'Options for view {name}', 'opt.show': 'Show', 'opt.allJobs': 'All jobs', 'opt.onlyPinned': 'Only pinned', 'opt.pinnedD': 'Pinned jobs come first. Pick them in Settings › Pinned scheduled jobs.', 'ses.working': 'Working now', 'hint.first': 'Make it yours: use Edit layout to arrange cards and Settings to change shortcuts, views and refresh.', 'r.15s': '15 seconds', 'r.30s': '30 seconds', 'r.1m': '1 minute', 'r.5m': '5 minutes', 'r.manual': 'Only when I press Refresh', 'icon.dashboard': 'Dashboard', 'icon.home': 'Home', 'icon.calendar': 'Calendar', 'icon.pulse': 'Pulse', 'icon.layout': 'Layout', 'icon.star-empty': 'Star', 'icon.rocket': 'Rocket', 'icon.zap': 'Lightning', 'icon.checklist': 'Checklist', 'icon.graph': 'Graph', 's.showGreet': 'Show greeting', 's.showGreetD': 'Shows "Good morning" and your name. When off, the page name shows instead. The date stays.', 's.removed': 'Deleted "{name}".', 's.advanced': 'Advanced',
   'svc.connected': 'connected', 'svc.attention': 'needs attention', 'svc.pending': 'connecting', 'svc.paused': 'paused', 'svc.mcp': 'MCP servers', 'svc.mcpOk': '{n} connected', 'svc.mcpFail': '{n} failing', 'svc.mcpAuth': '{n} need sign-in', 'svc.tools': P('en', { one: '{n} tool', other: '{n} tools' }), 'svc.lazy': 'on demand', 'svc.off': 'off', 'svc.failed': 'failed', 'svc.auth': 'needs sign-in', 'gal.addedL': '{card} added.', 'ql.noComposerApi': 'This Hermes version cannot fill the composer, so a new chat was opened. Type the text yourself.', 's.syncErr': 'Last sync problem: {err}',
@@ -84,6 +84,24 @@ const en = {
   'lv.stripL': 'Steps: {ok} ok, {failed} failed',
   'lv.ofDone': 'Workers: {done} of {n} finished', 'lv.late': 'Longer than usual', 'lv.usual': 'Usual: {a} to {b} · sample: {n}',
   'lv.t.terminal': 'Running a command', 'lv.t.execute_code': 'Running code', 'lv.t.read_file': 'Reading a file', 'lv.t.search_files': 'Searching files', 'lv.t.patch': 'Editing a file', 'lv.t.write_file': 'Writing a file', 'lv.t.web_search': 'Searching the web', 'lv.t.web_extract': 'Reading a web page', 'lv.t.browser': 'Using the browser', 'lv.t.delegate_task': 'Handing work to workers', 'lv.t.skill_view': 'Loading a skill', 'lv.t.vision_analyze': 'Looking at an image',
+  // v06-shell
+  'act.beside': 'Open beside the chat', 'chip.waiting': 'Waiting for you: {n}', 's.chip': 'Show in the status bar',
+  's.chipD': 'A button in the Hermes status bar with the health light and how many approvals and questions wait for you. It opens the dashboard. It checks the gateway, platforms, scheduled jobs and disk at the pace of Refresh cards, only while the status bar is on screen. MCP servers and plan usage are checked only on the page.',
+  // v06-cards
+  'st.noMethod': 'This Hermes version does not offer this list.',
+  'card.inbox': 'Inbox', 'desc.inbox': 'Results your scheduled jobs sent to the Hermes Inbox, with the unread count. Only jobs that deliver to the Inbox appear here.',
+  'inb.none': 'Nothing in the Inbox.', 'inb.unread': 'Unread', 'inb.running': 'Running', 'inb.noPreview': 'Finished without a response.',
+  'card.projects': 'Projects', 'desc.projects': 'Your Hermes projects, last active first, with sessions, tokens and cost for each.', 'f.tokens': 'Tokens', 'f.cost': 'Cost',
+  'prj.none': 'No projects yet.', 'prj.home': 'Home', 'prj.homeD': 'Sessions without a project', 'prj.active': 'Active', 'prj.chats': P('en', { one: '{n} session', other: '{n} sessions' }),
+  'prj.costD': 'Billed cost where Hermes knows it, otherwise an estimate from list prices. Subscription plans bill a flat fee, so this can differ from what you paid.',
+  'u.account': '{name} · Account {n}', 'u.stale': 'Last read {t}, not live.', 'u.cached': 'Checked {t}. Hermes may have read the numbers up to 15 min earlier.',
+  // v06-actions
+  'do.pause': 'Pause', 'do.pauseL': 'Pause {name}', 'do.pauseQ': 'Pause "{name}"?', 'do.pauseD': 'It will not run again until you resume it.', 'do.paused': 'Paused: {name}',
+  'do.resume': 'Resume', 'do.resumeL': 'Resume {name}', 'do.resumeQ': 'Resume "{name}"?', 'do.resumeD': 'It runs again on its schedule. If a run came due while it was paused, that run may start right away.', 'do.resumed': 'Resumed: {name}',
+  'do.stop': 'Stop', 'do.stopL': 'Stop {name}', 'do.stopped': 'Stop sent: {name}', 'do.held': 'Stop sent: {name}. If messages are waiting in its queue, they stay paused until you resume them in the chat.',
+  'do.stopQ': 'Stop "{name}"?', 'do.stopD': 'The reply it is working on ends here, unfinished. What it has done so far stays. Workers running in the background keep going. Hermes may also keep messages waiting in its queue, and a goal it is working on, paused until you resume them in the chat.',
+  'do.stopWkQ': 'Stop the Worker "{name}"?', 'do.stopWkD': 'It stops before its task is finished. What it has done so far stays.', 'do.gone': 'That Worker is not running any more.',
+  'do.failed': 'Could not do this for {name}: {err}', 'do.unknown': 'This Hermes version does not offer this action, so its button is now hidden.', 'do.col': 'Actions',
 }
 
 const ar = {
@@ -133,7 +151,7 @@ const ar = {
   // LTR isolate keeps "+" before the number in RTL (else it renders "112+")
   'more.n': P('ar-u-nu-latn', { zero: '\u2066+{n}\u2069', one: '\u2066+{n}\u2069 آخر', two: '\u2066+{n}\u2069 آخران', few: '\u2066+{n}\u2069 أخرى', many: '\u2066+{n}\u2069 أخرى', other: '\u2066+{n}\u2069 أخرى' }), 'more.less': 'إظهار أقل',
   's.quick': 'التشغيل السريع', 's.pinned': 'المهام المجدولة المثبتة', 's.layouts': 'التخطيطات',
-  's.name': 'اسمك', 's.nameD': 'اختياري. يظهر في الترحيب.', 's.refresh': 'تحديث البطاقات', 's.refreshD': 'الفاصل الزمني لجلب بيانات جديدة للبطاقات. تُفحص الموافقات في الخلفية دائمًا، حتى مع «عند الضغط على تحديث فقط»: كل 15 ثانية حين تنتظر جلسة، وإلا كل دقيقة، كي لا يفوتك أمر ينتظرك.',
+  's.name': 'اسمك', 's.nameD': 'اختياري. يظهر في الترحيب.', 's.refresh': 'تحديث البطاقات', 's.refreshD': 'الفاصل الزمني لجلب بيانات جديدة للبطاقات. تُفحص الموافقات حتى مع «عند الضغط على تحديث فقط» ما دامت بطاقة الموافقات أو زر شريط الحالة ظاهرًا: كل 15 ثانية حين تنتظر جلسة، وإلا كل دقيقة.',
   's.start': 'عرض البداية', 's.startD': 'العرض الذي يظهر عند فتح صفحة «لوحة التحكم».', 's.startLast': 'آخر عرض استُخدم', 's.openKey': 'اختصار لوحة المفاتيح لفتح صفحة «لوحة التحكم»', 's.openKeyD': 'اختياري. يحتاج Cmd (أو Ctrl في Windows وLinux) مع مفتاح. إذا كان Hermes يستخدم هذه التركيبة فسيعمل اختصار Hermes بدلًا منه.',
   's.notify': 'أبلغني بطلبات الموافقة الجديدة', 's.notifyD': 'يرسل رسالة عند وجود أمر ينتظر موافقتك، مرة لكل طلب. معطّل افتراضيًا.', 'ap.new': 'تحتاج موافقتك', 'ap.newT': 'تحتاج موافقتك: {text}',
   's.navLabel': 'الاسم في الشريط الجانبي', 's.navLabelD': 'اتركه فارغًا ليظهر «{def}» بلغتك.', 's.navIcon': 'الأيقونة في الشريط الجانبي', 's.sync': 'الواجهة الخلفية والمزامنة', 's.syncOn': 'متصلة · الإصدار {v}. يتزامن تخطيطك بين Desktop وWebapp.',
@@ -149,7 +167,7 @@ const ar = {
   's.import': 'استيراد', 's.importD': 'الصق نص التصدير ثم اضغط «تطبيق».', 's.importWarn': 'الاستيراد يستبدل العروض والقوالب والاختصارات والمهام المثبتة والإعدادات.', 's.imported': 'تم الاستيراد.', 's.ignored': P('ar-u-nu-latn', { zero: 'لم يتم تخطي أي عنصر.', one: 'تم تخطي عنصر واحد غير معروف.', two: 'تم تخطي عنصرين غير معروفين.', few: 'تم تخطي {n} عناصر غير معروفة.', many: 'تم تخطي {n} عنصرًا غير معروف.', other: 'تم تخطي {n} عنصر غير معروف.' }),
   'imp.empty': 'الصق نص التصدير أولًا.', 'imp.tooLarge': 'النص كبير جدًا.', 'imp.notJson': 'النص ليس JSON صالحًا.', 'imp.version': 'هذا التصدير من إصدار غير مدعوم.', 'imp.noViews': 'التصدير لا يحتوي عروضًا.', 'imp.notObject': 'هذا ليس تصديرًا من Ultimate Dashboard.', 'imp.tooManyViews': 'يحتوي التصدير على عدد كبير جدًا من العروض.', 'imp.badView': 'أحد العروض في التصدير تالف.', 'imp.invalid': 'التصدير تالف.',
   's.reset': 'إعادة الضبط', 's.resetLayout': 'إعادة ضبط التخطيط', 's.resetLayoutD': 'تعود العروض إلى الافتراضي. تبقى الإعدادات والاختصارات والمهام المثبتة وقوالبك.', 's.resetAll': 'إعادة ضبط الكل', 's.resetAllD': 'يعود كل شيء إلى الافتراضي، وتُحذف قوالبك المحفوظة.', 's.resetAllQ': 'إعادة ضبط كل شيء؟', 's.resetLayoutQ': 'إعادة ضبط التخطيط؟', 's.deleteViewQ': 'حذف «{name}»؟', 's.deleteViewD': 'يُحذف العرض وتخطيط بطاقاته.', 's.applyTplQ': 'تطبيق على «{name}»؟', 's.applyTplD': 'القالب يستبدل بطاقات العرض الحالي.', 'cron.unverified': 'تعذّر التأكد من التسليم', 's.done': 'تم.',
-  's.about': 'حول', 's.aboutD': 'يقرأ Ultimate Dashboard حالة Hermes عبر SDK الإضافات والواجهة الخلفية الخاصة به: الجلسات (قراءة فقط)، والمهام المجدولة، والموافقات التي تجيب عنها، والأمر hermes usage، وقياسات الجهاز عبر psutil. تتحدث الصفحة مع بوابة Hermes فقط؛ وبطاقة الاستهلاك تشغّل الأمر hermes usage هناك، وهو يسأل مزوّديك عن استهلاك الخطة.',
+  's.about': 'حول', 's.aboutD': 'يقرأ Ultimate Dashboard حالة Hermes عبر SDK الإضافات والواجهة الخلفية الخاصة به: الجلسات، والمهام المجدولة، وصندوق الوارد، والمشاريع، والموافقات التي تجيب عنها، واستهلاك الخطة، وقياسات الجهاز عبر psutil. ولا يوقف مهمة مؤقتًا أو يستأنفها، ولا يوقف جلسة أو عاملًا، إلا حين تضغط الزر ثم تؤكد. تتحدث الصفحة مع بوابة Hermes فقط؛ ولمعرفة استهلاك الخطة يسأل Hermes مزوّديك من هناك.',
   'sync.conflict': 'غيّرت نافذة أخرى التخطيط، فصارت هذه الصفحة تعرض تلك النسخة.', 
   'act.editLayout': 'تعديل التخطيط', 'act.settings': 'الإعدادات', 'act.dismiss': 'إخفاء', 'ql.settings': 'إعدادات التشغيل السريع', 'ql.typed': 'كُتب النص في المحادثة. لا يُرسل شيء حتى تضغط «إرسال».', 'views.menu': 'خيارات العرض {name}', 'opt.show': 'إظهار', 'opt.allJobs': 'كل المهام', 'opt.onlyPinned': 'المثبتة فقط', 'opt.pinnedD': 'المهام المثبتة تظهر أولًا. اخترها من الإعدادات › المهام المجدولة المثبتة.', 'ses.working': 'تعمل الآن', 'hint.first': 'خصّص الصفحة: «تعديل التخطيط» لترتيب البطاقات، و«الإعدادات» للاختصارات والعروض والتحديث.', 'r.15s': '15 ثانية', 'r.30s': '30 ثانية', 'r.1m': 'دقيقة', 'r.5m': '5 دقائق', 'r.manual': 'عند الضغط على تحديث فقط', 'icon.dashboard': 'لوحة', 'icon.home': 'الرئيسية', 'icon.calendar': 'تقويم', 'icon.pulse': 'نبض', 'icon.layout': 'تخطيط', 'icon.star-empty': 'نجمة', 'icon.rocket': 'صاروخ', 'icon.zap': 'برق', 'icon.checklist': 'قائمة مهام', 'icon.graph': 'رسم بياني', 's.showGreet': 'إظهار الترحيب', 's.showGreetD': 'يعرض «صباح الخير» واسمك. عند الإيقاف يظهر اسم الصفحة. يبقى التاريخ.', 's.removed': 'حُذف «{name}».', 's.advanced': 'خيارات متقدمة',
   'svc.connected': 'متصلة', 'svc.attention': 'تحتاج إلى متابعة', 'svc.pending': 'قيد الاتصال', 'svc.paused': 'متوقفة مؤقتًا', 'svc.mcp': 'خوادم MCP', 'svc.mcpOk': '{n} متصل', 'svc.mcpFail': '{n} متعطل', 'svc.mcpAuth': '{n} يحتاج إلى تسجيل الدخول', 'svc.tools': P('ar-u-nu-latn', { zero: 'بلا أدوات', one: 'أداة واحدة', two: 'أداتان', few: '{n} أدوات', many: '{n} أداة', other: '{n} أداة' }), 'svc.lazy': 'عند الطلب', 'svc.off': 'معطّل', 'svc.failed': 'فشل', 'svc.auth': 'يحتاج إلى تسجيل الدخول', 'gal.addedL': 'أُضيفت البطاقة «{card}».', 'ql.noComposerApi': 'إصدار Hermes هذا لا يملأ محرّر الرسائل، لذا فُتحت محادثة جديدة. اكتب النص بنفسك.', 's.syncErr': 'آخر مشكلة في المزامنة: {err}',
@@ -168,6 +186,24 @@ const ar = {
   'lv.stripL': 'الخطوات: {ok} ناجحة، {failed} فاشلة',
   'lv.ofDone': 'العمّال: انتهى {done} من {n}', 'lv.late': 'أطول من المعتاد', 'lv.usual': 'المعتاد: من {a} إلى {b} · العيّنة: {n}',
   'lv.t.terminal': 'يشغّل أمرًا', 'lv.t.execute_code': 'يشغّل كودًا', 'lv.t.read_file': 'يقرأ ملفًا', 'lv.t.search_files': 'يبحث في الملفات', 'lv.t.patch': 'يعدّل ملفًا', 'lv.t.write_file': 'يكتب ملفًا', 'lv.t.web_search': 'يبحث في الويب', 'lv.t.web_extract': 'يقرأ صفحة ويب', 'lv.t.browser': 'يستخدم المتصفح', 'lv.t.delegate_task': 'يوزّع العمل على العمّال', 'lv.t.skill_view': 'يحمّل مهارة', 'lv.t.vision_analyze': 'يفحص صورة',
+  // v06-shell
+  'act.beside': 'فتح بجانب المحادثة', 'chip.waiting': 'بانتظارك: {n}', 's.chip': 'إظهار زر في شريط الحالة',
+  's.chipD': 'زر في شريط الحالة في Hermes يعرض إشارة الحالة العامة وعدد الموافقات والأسئلة التي تنتظرك، ويفتح صفحة «لوحة التحكم». يفحص البوابة والمنصات والمهام المجدولة والقرص بحسب إعداد «تحديث البطاقات»، ما دام شريط الحالة ظاهرًا. أما خوادم MCP واستهلاك الخطة فتُفحص في الصفحة فقط.',
+  // v06-cards
+  'st.noMethod': 'إصدار Hermes هذا لا يوفّر هذه القائمة.',
+  'card.inbox': 'صندوق الوارد', 'desc.inbox': 'النتائج التي أرسلتها مهامك المجدولة إلى صندوق الوارد في Hermes، مع عدد غير المقروء منها. تظهر هنا فقط المهام التي تُسلَّم نتائجها إلى صندوق الوارد.',
+  'inb.none': 'لا شيء في صندوق الوارد.', 'inb.unread': 'غير مقروءة', 'inb.running': 'قيد التشغيل', 'inb.noPreview': 'انتهت دون رد.',
+  'card.projects': 'المشاريع', 'desc.projects': 'مشاريعك في Hermes، والأحدث نشاطًا أولًا، مع عدد الجلسات والرموز والتكلفة لكل مشروع.', 'f.tokens': 'الرموز', 'f.cost': 'التكلفة',
+  'prj.none': 'لا توجد مشاريع بعد.', 'prj.home': 'الرئيسية', 'prj.homeD': 'الجلسات التي لا تتبع مشروعًا', 'prj.active': 'نشط', 'prj.chats': P('ar-u-nu-latn', { zero: 'لا جلسات', one: 'جلسة واحدة', two: 'جلستان', few: '{n} جلسات', many: '{n} جلسة', other: '{n} جلسة' }),
+  'prj.costD': 'التكلفة المفوترة إن كان Hermes يعرفها، وإلا فتقدير بحسب الأسعار المعلنة. الاشتراكات تُحاسَب برسم ثابت، لذا قد يختلف هذا عمّا دفعته.',
+  'u.account': '{name} · الحساب {n}', 'u.stale': 'آخر قراءة {t}، ليست مباشرة.', 'u.cached': 'فُحص {t}. قد يكون Hermes قرأ الأرقام قبل ذلك بـ 15 د على الأكثر.',
+  // v06-actions
+  'do.pause': 'إيقاف مؤقت', 'do.pauseL': 'إيقاف {name} مؤقتًا', 'do.pauseQ': 'إيقاف «{name}» مؤقتًا؟', 'do.pauseD': 'لن تعمل مجددًا حتى تستأنفها.', 'do.paused': 'أُوقفت مؤقتًا: {name}',
+  'do.resume': 'استئناف', 'do.resumeL': 'استئناف {name}', 'do.resumeQ': 'استئناف «{name}»؟', 'do.resumeD': 'تعمل مجددًا وفق جدولها. وإذا حان موعد تشغيل أثناء الإيقاف فقد يبدأ فورًا.', 'do.resumed': 'استُؤنفت: {name}',
+  'do.stop': 'إيقاف', 'do.stopL': 'إيقاف {name}', 'do.stopped': 'أُرسل طلب الإيقاف: {name}', 'do.held': 'أُرسل طلب الإيقاف: {name}. إن كانت هناك رسائل في قائمة الانتظار فستبقى متوقفة حتى تستأنفها من المحادثة.',
+  'do.stopQ': 'إيقاف «{name}»؟', 'do.stopD': 'يتوقف الرد الحالي هنا قبل أن يكتمل. ويبقى ما أُنجز حتى الآن. أما العمّال الذين يعملون في الخلفية فيواصلون عملهم. وقد يُبقي Hermes الرسائل التي في قائمة الانتظار، والهدف الذي يعمل عليه، متوقفة حتى تستأنفها من المحادثة.',
+  'do.stopWkQ': 'إيقاف العامل «{name}»؟', 'do.stopWkD': 'يتوقف قبل أن تكتمل مهمته. ويبقى ما أُنجز حتى الآن.', 'do.gone': 'لم يعد هذا العامل يعمل.',
+  'do.failed': 'تعذّر تنفيذ ذلك على {name}: {err}', 'do.unknown': 'إصدار Hermes هذا لا يوفّر هذا الإجراء، لذا أُخفي زره.', 'do.col': 'الإجراءات',
 }
 
 // Flat dotted keys -> nested tree (the SDK splits keys on '.').
@@ -182,5 +218,51 @@ export function nest(flat) {
   return out
 }
 
+// Wording for Hermes' redesigned shell (1.1+), laid over the strings above: ONLY the strings that name something the redesign
+// renamed. Terms are Hermes' own (apps/desktop/src/i18n/redesign/{en,ar}.ts): Sessions -> Chats / المحادثات, scheduled jobs ->
+// Routines / المهام الروتينية, Gateway -> the machine running Hermes / الجهاز الذي يشغّل Hermes; its running state is Messaging / المراسلة.
+// In Arabic a bare «مهمة» fits both shells, so those strings are not repeated. Plan-usage windows ("Session") and the
+// gateway.log file name are not Hermes chats or machines: they stay.
+const enNew = {
+  'card.recent-sessions': 'Chats', 'desc.recent-sessions': 'Chats working now, then your latest ones.', 'f.session': 'Chat', 'ap.open': 'Open chat', 'ap.openL': 'Open chat {title}', 'ses.none': 'No chats in this range.',
+  'desc.spend': 'Tokens and estimated cost by model, and the biggest chats. Cache tokens are not counted.', 'sp.unpriced': P('en', { one: '{n} chat not priced', other: '{n} chats not priced' }), 'sp.top': 'Top chats',
+  's.refreshD': 'How often cards fetch new data. Approvals are still checked with "Only when I press Refresh", while the approvals card or the status-bar button is on screen: every 15 seconds while a chat is waiting, otherwise every minute.',
+  'card.cron': 'Routines', 'desc.cron': 'Every routine with its last and next run. Pinned routines first.', 'cron.none': 'No routines.', 'cron.all': 'Open routines',
+  'pc.empty': 'No pinned routines', 'pc.hint': 'Pin the routines you watch in Settings.', 'pc.pin': 'Pin routines',
+  'card.job-result': 'Routine result', 'desc.job-result': 'The latest result of a routine you choose. Add one card per routine.', 'opt.job': 'Routine', 'opt.allJobs': 'All routines', 'opt.pinnedD': 'Pinned routines come first. Pick them in Settings › Pinned routines.',
+  'jr.pick': 'Choose a routine', 'jr.pickD': 'This card shows the latest result of the routine you choose.', 'jr.choose': 'Choose a routine', 'jr.gone': 'This routine no longer exists.', 'jr.noJobs': 'You have no routines yet.', 'jr.open': 'Open routines',
+  'ob.jobT': 'Show the result of a routine here?', 'ob.jobD': 'Add a card with the latest result of a routine. You can add more from Cards.',
+  's.pinned': 'Pinned routines', 's.pinnedD': 'Pinned routines come first on the Routines card. The card can also show only pinned routines (Card settings › Show).', 's.hideInt': 'Hide internal routines', 's.hideIntD': 'Hides one-time routines that other plugins schedule for themselves. Routines you pinned stay visible.',
+  's.orderD': 'The card lists the pinned routines in this order.', 's.noPinned': 'No pinned routines yet. Select routines above to pin them.', 's.searchJobs': 'Search routines', 's.noJobs': 'No routines on this machine.',
+  's.importWarn': 'Importing replaces your views, templates, shortcuts, pinned routines and settings.', 's.resetLayoutD': 'Views go back to the default. Your settings, shortcuts, pinned routines and templates stay.',
+  'svc.gateway': 'Messaging', 'desc.services': 'Messaging, platforms and version.', 'desc.health': 'One light for messaging, platforms, routines, MCP servers, usage and disk, with what to fix first.',
+  'st.backend': 'Ultimate Dashboard needs its backend. On the machine running Hermes, run hermes plugins enable ultimate-dashboard, then restart Hermes.',
+  's.aboutD': 'Ultimate Dashboard reads Hermes state through the plugin SDK and its own backend: chats, routines, the Inbox, projects, approvals you answer, plan usage, and machine stats via psutil. It pauses or resumes a routine, or stops a chat or a Worker, only when you click and confirm. The page talks only to the machine running Hermes; for plan usage Hermes asks your providers there.',
+  // v06-shell
+  's.chipD': 'A button in the Hermes status bar with the health light and how many approvals and questions wait for you. It opens the dashboard. It checks messaging, platforms, routines and disk at the pace of Refresh cards, only while the status bar is on screen (Advanced mode). MCP servers and plan usage are checked only on the page.',
+  // v06-cards
+  'desc.inbox': 'Results your routines sent to the Hermes Inbox, with the unread count. Only routines that deliver to the Inbox appear here.',
+  'desc.projects': 'Your Hermes projects, last active first, with chats, tokens and cost for each.', 'prj.homeD': 'Chats without a project', 'prj.chats': P('en', { one: '{n} chat', other: '{n} chats' }),
+}
+const arNew = {
+  'card.recent-sessions': 'المحادثات', 'desc.recent-sessions': 'المحادثات التي تعمل الآن، ثم آخر محادثاتك.', 'f.session': 'المحادثة', 'ap.open': 'فتح المحادثة', 'ap.openL': 'فتح محادثة {title}', 'ses.none': 'لا توجد محادثات في هذه الفترة.',
+  'desc.spend': 'الرموز والتكلفة التقديرية لكل نموذج، وأكثر المحادثات استهلاكًا. لا تُحتسب رموز التخزين المؤقت.', 'sp.unpriced': P('ar-u-nu-latn', { zero: 'لا توجد محادثات بلا تسعير', one: 'محادثة واحدة بلا تسعير', two: 'محادثتان بلا تسعير', few: '{n} محادثات بلا تسعير', many: '{n} محادثة بلا تسعير', other: '{n} محادثة بلا تسعير' }), 'sp.top': 'أكثر المحادثات استهلاكًا',
+  's.refreshD': 'الفاصل الزمني لجلب بيانات جديدة للبطاقات. تُفحص الموافقات حتى مع «عند الضغط على تحديث فقط» ما دامت بطاقة الموافقات أو زر شريط الحالة ظاهرًا: كل 15 ثانية حين تنتظر محادثة، وإلا كل دقيقة.',
+  'card.cron': 'المهام الروتينية', 'desc.cron': 'كل المهام الروتينية مع آخر تشغيل وموعد التشغيل التالي. المثبتة أولًا.', 'cron.none': 'لا توجد مهام روتينية.', 'cron.all': 'فتح المهام الروتينية',
+  'desc.job-result': 'آخر نتيجة لمهمة روتينية تختارها. أضف بطاقة لكل مهمة.', 'opt.job': 'المهمة الروتينية', 'opt.pinnedD': 'المهام المثبتة تظهر أولًا. اخترها من الإعدادات › المهام الروتينية المثبتة.',
+  'jr.pick': 'اختر مهمة روتينية', 'jr.noJobs': 'ليس لديك مهام روتينية بعد.', 'jr.open': 'فتح المهام الروتينية', 'ob.jobT': 'هل تريد إظهار نتيجة مهمة روتينية هنا؟',
+  's.pinned': 'المهام الروتينية المثبتة', 's.pinnedD': 'المهام المثبتة تظهر أولًا في بطاقة المهام الروتينية، ويمكن للبطاقة أن تعرض المهام المثبتة وحدها (إعدادات البطاقة › إظهار).', 's.noJobs': 'لا توجد مهام روتينية على هذا الجهاز.',
+  'svc.gateway': 'المراسلة', 'desc.services': 'المراسلة والمنصات والإصدار.', 'desc.health': 'إشارة واحدة لحالة المراسلة والمنصات والمهام الروتينية وخوادم MCP والاستهلاك والقرص، مع ما يلزم إصلاحه أولًا.',
+  'st.backend': 'يحتاج Ultimate Dashboard إلى واجهته الخلفية. على الجهاز الذي يشغّل Hermes، شغّل hermes plugins enable ultimate-dashboard ثم أعد تشغيل Hermes.',
+  's.aboutD': 'يقرأ Ultimate Dashboard حالة Hermes عبر SDK الإضافات والواجهة الخلفية الخاصة به: المحادثات، والمهام الروتينية، وصندوق الوارد، والمشاريع، والموافقات التي تجيب عنها، واستهلاك الخطة، وقياسات الجهاز عبر psutil. ولا يوقف مهمة روتينية مؤقتًا أو يستأنفها، ولا يوقف محادثة أو عاملًا، إلا حين تضغط الزر ثم تؤكد. تتحدث الصفحة مع الجهاز الذي يشغّل Hermes فقط؛ ولمعرفة استهلاك الخطة يسأل Hermes مزوّديك من هناك.',
+  // v06-shell
+  's.chipD': 'زر في شريط الحالة في Hermes يعرض إشارة الحالة العامة وعدد الموافقات والأسئلة التي تنتظرك، ويفتح صفحة «لوحة التحكم». يفحص المراسلة والمنصات والمهام الروتينية والقرص بحسب إعداد «تحديث البطاقات»، ما دام شريط الحالة ظاهرًا (الوضع المتقدم). أما خوادم MCP واستهلاك الخطة فتُفحص في الصفحة فقط.',
+  // v06-cards
+  'desc.inbox': 'النتائج التي أرسلتها مهامك الروتينية إلى صندوق الوارد في Hermes، مع عدد غير المقروء منها. تظهر هنا فقط المهام التي تُسلَّم نتائجها إلى صندوق الوارد.',
+  'desc.projects': 'مشاريعك في Hermes، والأحدث نشاطًا أولًا، مع عدد المحادثات والرموز والتكلفة لكل مشروع.', 'prj.homeD': 'المحادثات التي لا تتبع مشروعًا', 'prj.chats': P('ar-u-nu-latn', { zero: 'لا محادثات', one: 'محادثة واحدة', two: 'محادثتان', few: '{n} محادثات', many: '{n} محادثة', other: '{n} محادثة' }),
+}
+
 export const BUNDLES = { en: nest(en), ar: nest(ar) }
+export const REDESIGN = { en: nest(enNew), ar: nest(arNew) }
 export const FLAT = { en, ar }
+export const FLAT_REDESIGN = { en: enNew, ar: arNew }

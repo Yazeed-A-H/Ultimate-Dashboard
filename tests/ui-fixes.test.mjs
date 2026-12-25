@@ -116,6 +116,24 @@ test('sub-headings are h3 under the h2 card titles; the day label separator come
   assert.equal(FLAT.ar['cron.day'], '{rel}، {date}') // Arabic comma
 })
 
+// v0.6, seen in the redesigned Hermes: the settings sub-pages had no link anywhere, and the empty Quick launch box was left to right in Arabic.
+test('General links to every settings sub-page it registers, each link named exactly like the page', () => {
+  const index = ui('index.jsx'), general = settings.split('export function General()')[1].split('\n}\n')[0]
+  const pages = [...index.matchAll(/\{ id: '([\w-]+)', title: t\('(s\.\w+)'\)/g)].map(m => [m[1], m[2]])
+  assert.equal(pages.length, 3)
+  assert.deepEqual([...settings.matchAll(/\['([\w-]+)', '(s\.\w+)'\]/g)].map(m => [m[1], m[2]]), pages)
+  assert.match(general, /SUBPAGES\.map\(\(\[id, key\]\) => <button key=\{id\} type="button" className="ht-row-link" onClick=\{\(\) => host\.navigate\(settingsHref\(id\)\)\}><span>\{t\(key\)\}<\/span><Icon name="chevron-right"/)
+})
+
+test('an empty Quick launch box follows the page direction; typed text decides for itself', () => {
+  assert.match(page, /className="ht-textarea ht-ql-in" rows=\{2\} dir=\{extra\.trim\(\) \? 'auto' : menuDir\(\)\}/)
+})
+
+test('no UI file prints a raw query error', () => {
+  for (const [n, s] of [['settings', settings], ['cards', cards], ['parts', parts]]) assert.doesNotMatch(s, /String\(\w+\.error\.message/, n)
+  assert.match(settings, /errText\(cron\.error\)/)
+})
+
 // v0.5.0 UI notes: settings text, Approvals row wrap, menu direction in RTL.
 test('the notify setting promises approvals only while the clarify.request handler sends no notification', () => {
   const index = ui('index.jsx')
@@ -133,6 +151,14 @@ test('an approval row wraps: the command keeps 20rem and the buttons drop to the
   assert.match(css, /^\.ht-ap-row \{ display: flex; flex-wrap: wrap; \}$/m)
   assert.match(css, /^\.ht-ap-row > \.ht-rw \{ flex: 1 1 20rem; \}$/m)
   assert.ok(css.indexOf('.ht-ap-row {') > css.indexOf('.ht-row {'), 'comes after .ht-row so its display wins')
+})
+
+test('Live tasks: the lanes scroll inside the card, with a cap for each size the card offers, reachable from the keyboard', () => {
+  const live = cards.split('export function Live()')[1].split('\n}\n')[0]
+  assert.match(live, /<div className="ht-lv" data-size=\{size\} tabIndex=\{0\} role="region" aria-label=\{t\('card\.live'\)\}>/)
+  assert.match(css, /^\.ht-lv \{ max-block-size: 22rem; overflow-y: auto; /m) // l
+  assert.match(css, /^\.ht-lv\[data-size='xl'\] \{ max-block-size: 32rem; \}$/m)
+  assert.match(css, /^\.ht-lv:focus-visible \{ outline-offset: -2px; \}$/m) // the card clips an outer ring
 })
 
 test('every page DropdownMenu gets the page direction from one shared helper; the model picker keeps the host default', () => {
