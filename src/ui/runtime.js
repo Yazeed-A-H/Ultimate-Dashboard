@@ -5,10 +5,11 @@ import { useCallback, useEffect } from 'react'
 import { fill } from '../state/format.js'
 import { createStore, validate } from '../state/store.js'
 import { saveWithRetry } from '../state/sync.js'
-import { errText } from './host-compat.js'
+import { errText, usePortalShell } from './host-compat.js'
 
 export const ID = 'ultimate-dashboard'
-export const R = { ctx: null, store: null, mounts: 0 } // mounts: dashboard page / settings pages on screen (the /state poll only runs then)
+// mounts: dashboard page / settings pages on screen (the /state poll only runs then). relabel: registers the titles again if one changed (index.jsx).
+export const R = { ctx: null, store: null, mounts: 0, relabel: null }
 export const $doc = atom(null)
 export const $editing = atom(false)
 export const $dlg = atom(null) // dashboard page dialog: { kind: 'gallery' | 'options' | 'view' | 'rename' | 'delete', id? }
@@ -145,7 +146,10 @@ export function start(ctx) {
 }
 
 // Call from the dashboard page and the settings pages: while one is on screen the doc is pulled every 30 s, and once on mount.
+// The titles Hermes holds follow a shell switch from here, because only a hook tells which shell it is.
 export function useMounted() {
+  const portal = usePortalShell()
+  useEffect(() => { R.relabel?.() }, [portal])
   useEffect(() => { R.mounts++; if (Date.now() - lastPull > 5000) pull(); return () => { R.mounts-- } }, [])
 }
 

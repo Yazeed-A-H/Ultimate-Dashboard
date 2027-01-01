@@ -1,5 +1,5 @@
 // The status-bar chip and the side panel, rendered from src/ with stubs for React and the Hermes SDK (built in memory, no files,
-// no dependency). Hooks return their first value and effects do not run, so this shows what is drawn and which reads are asked
+// no dependency). Hooks return their first value and effects run only through mount(), so this shows what is drawn and which reads are asked
 // for; layout, focus and Hermes itself need a real window.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,6 +16,7 @@ export { General } from './src/ui/settings.jsx'
 export { DashboardPage } from './src/ui/page.jsx'
 export { R, $doc, $editing, $dlg } from './src/ui/runtime.js'
 export { createStore } from './src/state/store.js'` } })).outputFiles[0].text
+const built = (await build({ ...options, write: false, logLevel: 'silent' })).outputFiles[0].text // what ships; static.test.mjs compares it with the committed file
 
 const G = globalThis.__s = { host: {}, queries: [], answers: {}, invalidated: [], locale: 'en', shell: null }
 const named = spec => [...new Set([...code.matchAll(/import\s*\{([^}]*)\}\s*from\s*"([^"]+)"/g)].filter(m => m[2] === spec).flatMap(m => m[1].split(',').map(x => x.trim().split(/\s+as\s+/)[0])))]
@@ -23,6 +24,7 @@ const SDK = {
   host: 'G.host', atom: 'v => { let x = v; const ls = new Set(); return { get: () => x, set: n => { x = n; ls.forEach(f => f(n)) }, listen: f => (ls.add(f), () => ls.delete(f)) } }',
   useValue: 'a => a.get()', useI18n: '() => ({ locale: G.locale })', usePluginI18n: '() => (k, v) => G.t(k, v)', cn: '(...a) => a.filter(Boolean).join(" ")',
   useQuery: 'o => { G.queries.push(o); return { isSuccess: true, isLoading: false, refetch() {}, dataUpdatedAt: Date.now(), ...G.answers[o.queryKey[1]] } }',
+  STATUSBAR_AREAS: "{ left: 'statusBar.left', right: 'statusBar.right' }", usePortalShell: "() => G.shell === 'portal'",
   useQueryClient: '() => ({})', queryClient: '{ invalidateQueries: q => G.invalidated.push([q.queryKey[1], q.refetchType]), removeQueries() {} }', pluginSettingsHref: '(id, p) => `/settings?plugin=${id}&ppage=${p || ""}`'
 }
 const REACT = `const G = globalThis.__s
@@ -33,23 +35,23 @@ export const useState = v => [typeof v === 'function' ? v() : v, () => {}], useR
 export const useMemo = f => f(), useCallback = f => f, useEffect = f => { G.effects?.push(f) }, Children = { toArray: c => [c].flat(9).filter(x => x != null && x !== false) }`
 const JSX = 'export const jsx = (type, props) => ({ type, props }), jsxs = jsx, Fragment = "fragment"'
 registerHooks({
-  resolve: (spec, ctx, next) => (spec === 'ht-src' || ['@hermes/plugin-sdk', 'react', 'react/jsx-runtime'].includes(spec) ? { url: 'ht-s:' + spec, shortCircuit: true } : next(spec, ctx)),
+  resolve: (spec, ctx, next) => (/^ht-(src|built)/.test(spec) ? { url: 'ht-s:' + spec, shortCircuit: true }
+    : ['@hermes/plugin-sdk', 'react', 'react/jsx-runtime'].includes(spec) ? { url: `ht-s:${spec}${ctx.parentURL.endsWith('?old') ? '?old' : ''}`, shortCircuit: true } : next(spec, ctx)), // ?old on the importer = a host whose SDK has no usePortalShell
   load: (url, ctx, next) => {
     if (!url.startsWith('ht-s:')) return next(url, ctx)
-    const spec = url.slice(5)
-    const source = spec === 'ht-src' ? code : spec === 'react' ? REACT : spec === 'react/jsx-runtime' ? JSX
-      : 'const G = globalThis.__s\n' + [...named(spec), 'STATUSBAR_AREAS'].map(n => `export const ${n} = ${SDK[n] || (n === 'STATUSBAR_AREAS' ? "{ left: 'statusBar.left', right: 'statusBar.right' }" : JSON.stringify(n))}`).join('\n')
+    const [spec, old] = url.slice(5).split('?')
+    const source = spec === 'ht-src' ? code : spec === 'ht-built' ? built : spec === 'react' ? REACT : spec === 'react/jsx-runtime' ? JSX
+      : 'const G = globalThis.__s\n' + [...named(spec), 'STATUSBAR_AREAS', ...(old ? [] : ['usePortalShell'])].map(n => `export const ${n} = ${SDK[n] || JSON.stringify(n)}`).join('\n')
     return { format: 'module', shortCircuit: true, source }
   }
 })
 globalThis.window = {}
 globalThis.location = { hash: '#/ultimate-dashboard' }
-globalThis.document = { hidden: false, documentElement: { dataset: {}, dir: 'ltr', lang: 'en' }, head: { append() {} }, createElement: () => ({ remove() {} }), querySelector: () => null, querySelectorAll: () => [] }
-globalThis.MutationObserver = class { constructor(fn) { G.shellMoved = fn } observe() {} disconnect() {} }
+globalThis.document = { hidden: false, documentElement: { dir: 'ltr', lang: 'en' }, head: { append() {} }, createElement: () => ({ remove() {} }), querySelector: () => null, querySelectorAll: () => [] }
 const M = await import('ht-src')
 
-const setShell = s => { if (s) document.documentElement.dataset.shell = s; else delete document.documentElement.dataset.shell; G.shellMoved?.() }
-G.t = (k, v) => { const l = FLAT[G.locale], w = (document.documentElement.dataset.shell ? FLAT_REDESIGN[G.locale][k] : null) ?? l[k] ?? k; return typeof w === 'function' ? w(v) : w }
+const setShell = s => { G.shell = s } // Hermes then draws every mounted component that reads the hook again: here the test does
+G.t = (k, v) => { const l = FLAT[G.locale], w = (G.shell ? FLAT_REDESIGN[G.locale][k] : null) ?? l[k] ?? k; return typeof w === 'function' ? w(v) : w }
 
 // Element tree -> plain nodes { tag, props, kids }.
 function draw(x) {
@@ -66,8 +68,8 @@ const all = nodes => nodes.flatMap(n => (typeof n === 'string' ? [] : [n, ...all
 const text = nodes => nodes.map(n => (typeof n === 'string' ? n : text(n.kids))).join('')
 const bare = s => s.replace(/[\u2066-\u2069]/g, '')
 
-function setup(prefs = {}) {
-  const calls = { nav: [], open: [], work: [], closed: 0 }, on = {}, live = new Set(), disposers = []
+function setup(prefs = {}, plugin = M.plugin) {
+  const calls = { nav: [], open: [], work: [], closed: 0, labels: 0, locale: [] }, on = {}, live = new Set(), disposers = []
   G.queries.length = 0; G.answers = {}; G.invalidated.length = 0; G.locale = 'en'; location.hash = '#/ultimate-dashboard'; setShell(null)
   const reg = (...i) => { i.forEach(x => live.add(x)); return () => i.forEach(x => live.delete(x)) }, off = () => {}
   Object.assign(G.host, {
@@ -77,14 +79,16 @@ function setup(prefs = {}) {
   })
   const store = M.createStore(); for (const [k, v] of Object.entries(prefs)) store.setPref(k, v)
   const ctx = {
-    source: 'plugin:ud', i18n: { register: () => off, t: (k, v) => G.t(k, v), onLocaleChange: () => off }, storage: { get: (k, d) => (k === 'doc' ? { rev: 0, doc: store.persistable() } : d), set() {} },
-    onDispose: f => disposers.push(f), register: reg0 => reg(reg0), registerMany: a => reg(...a), registerSettingsPage: p => reg(p), addEventListener: () => off, setTimeout: () => off, setInterval: () => off,
+    source: 'plugin:ud', i18n: { register: () => off, t: (k, v) => G.t(k, v), onLocaleChange: f => (calls.locale.push(f), off) }, storage: { get: (k, d) => (k === 'doc' ? { rev: 0, doc: store.persistable() } : d), set() {} },
+    onDispose: f => disposers.push(f), register: reg0 => reg(reg0), registerMany: a => reg(...a), registerSettingsPage: p => (calls.labels++, reg(p)), addEventListener: () => off, setTimeout: () => off, setInterval: () => off,
     onEvent: (type, f) => { on[type] = f; return off }, rest: async () => { throw new Error('404: no backend') }
   }
   M.R.mounts = 0
-  M.plugin.register(ctx)
-  return { calls, on, dispose: () => disposers.forEach(f => f()), byId: id => [...live].find(i => i.id === id) }
+  plugin.register(ctx)
+  return { calls, on, live, dispose: () => disposers.forEach(f => f()), byId: id => [...live].find(i => i.id === id) }
 }
+// Draw it and run its effects, as Hermes does when it comes on screen or a hook it reads answers anew.
+const mount = drawn => { G.effects = []; const out = drawn(), run = G.effects; G.effects = null; run.forEach(f => f()); return out }
 
 // ---------- status-bar chip ----------
 const OK = { status: { data: { gateway_running: true } }, cron: { data: [] }, active: { data: [] }, approvals: { data: [] } }
@@ -131,19 +135,51 @@ const el = (type, props) => ({ type, props: props || {} })
 const page = props => all(draw(el(M.DashboardPage, props)))
 const beside = nodes => nodes.find(n => n.props['aria-label'] === FLAT[G.locale]['act.beside'])
 
-test('panel: the palette command and the header button are there only in the redesigned shell of a host with openWorkspace', () => {
-  const f = setup()
-  assert.equal(f.byId('panel'), undefined, 'classic'); assert.equal(beside(page()), undefined)
-  setShell('portal')
-  assert.equal(f.byId('panel').data.label, 'Ultimate Dashboard: Open beside the chat'); assert.ok(beside(page()))
-  setShell(null); assert.equal(f.byId('panel'), undefined, 'gone again after a switch back')
-  G.host.openWorkspace = undefined; setShell('portal')
-  assert.equal(f.byId('panel'), undefined, 'older host'); assert.equal(beside(page()), undefined)
+const press = () => beside(page()).props.onClick()
+const palette = f => [...f.live].filter(i => i.area === 'PALETTE_AREA').map(i => i.data.label)
+
+test('panel: the header button is there only in the redesigned shell of a host with openWorkspace, and follows a switch; the palette only opens the page', () => {
+  const f = setup(), row = ['Ultimate Dashboard: Dashboard']
+  assert.equal(beside(page()), undefined, 'classic'); assert.deepEqual(palette(f), row)
+  setShell('portal'); assert.ok(beside(mount(page)), 'shown after a switch'); assert.deepEqual(palette(f), row)
+  setShell(null); assert.equal(beside(mount(page)), undefined, 'gone again after a switch back'); assert.deepEqual(palette(f), row)
+  G.host.openWorkspace = undefined; setShell('portal'); assert.equal(beside(page()), undefined, 'no openWorkspace')
+})
+
+test('the built bundle on a host without usePortalShell: it loads, draws the page and offers no panel, also where openWorkspace exists', async () => {
+  for (const [host, want] of [['', true], ['?old', false]]) {
+    const { default: plugin } = await import('ht-built' + host), f = setup({}, plugin)
+    setShell('portal')
+    const nodes = mount(() => all(draw(f.byId('page').render())))
+    assert.ok(nodes.some(n => 'data-ht-root' in n.props) && nodes.filter(n => n.props['data-card-id']).length > 2, 'the page is drawn')
+    assert.equal(!!beside(nodes), want, host || 'a host with the hook'); assert.deepEqual(palette(f), ['Ultimate Dashboard: Dashboard'])
+  }
+})
+
+test('titles held by Hermes follow a shell switch from our page, the side panel or a settings page; nothing is registered again without a change', () => {
+  const f = setup(), titles = () => { const p = [...f.live].filter(i => i.children); assert.equal(p.length, 1, 'one settings entry'); return p[0].children.map(c => c.title) }
+  const CLASSIC = ['Quick launch', 'Pinned scheduled jobs', 'Layouts'], NEW = ['Quick launch', 'Pinned routines', 'Layouts']
+  const renders = () => { const p = f.byId('settings'); return [p, ...p.children].map(x => x.render) }, first = renders()
+  assert.deepEqual(titles(), CLASSIC); mount(page); assert.equal(f.calls.labels, 1, 'opening a page changes nothing')
+  let n = 1
+  for (const show of [page, () => page({ side: true }), () => all(draw(f.byId('settings').render())), () => all(draw(f.byId('settings').children[1].render()))]) {
+    for (const [shell, want] of [['portal', NEW], [null, CLASSIC]]) {
+      setShell(shell); mount(show); assert.deepEqual(titles(), want); assert.equal(f.calls.labels, ++n)
+      mount(show); M.R.relabel(); M.R.store.setPref('name', `n${n}`); assert.equal(f.calls.labels, n, 'same titles: registered once')
+    }
+  }
+  renders().forEach((r, i) => assert.equal(r, first[i], 'the same render functions: Hermes keeps an open settings page mounted'))
+  const moved = () => f.calls.locale.forEach(g => g())
+  moved(); assert.equal(f.calls.labels, n); G.locale = 'ar'; moved(); assert.deepEqual([f.calls.labels, titles()[1]], [n + 1, FLAT.ar['s.pinned']], 'a locale change still does')
+  M.R.store.setPref('navLabel', 'Home'); assert.deepEqual(palette(f), ['Ultimate Dashboard: Home'])
+  f.dispose()
+  assert.equal(M.R.relabel, null); for (const id of ['nav', 'open', 'settings', 'status']) assert.equal(f.byId(id), undefined, id)
+  n = f.calls.labels; setShell('portal'); mount(page); assert.equal(f.calls.labels, n, 'a page still on screen registers nothing after dispose')
 })
 
 test('panel: opens as a tool panel and brings the chat back when another page covers it', () => {
   const f = setup(); setShell('portal')
-  const open = hash => { location.hash = hash; f.calls.open.length = f.calls.nav.length = 0; f.byId('panel').data.run(); return [f.calls.open[0], f.calls.nav[0]] }
+  const open = hash => { location.hash = hash; f.calls.open.length = f.calls.nav.length = 0; press(); return [f.calls.open[0], f.calls.nav[0]] }
   assert.deepEqual(open('#/ultimate-dashboard'), ['chat-1', undefined])
   assert.deepEqual(open('#/settings?tab=plugins'), ['chat-1', undefined])
   assert.deepEqual(open('#/chat-1'), [undefined, undefined], 'the chat is on screen: nothing moves')
@@ -153,9 +189,9 @@ test('panel: opens as a tool panel and brings the chat back when another page co
   assert.deepEqual([id, o.surface, o.title], ['ultimate-dashboard', 'tool-panel', 'Dashboard'])
   assert.ok(all(draw(o.render())).some(n => 'data-ht-panel' in n.props))
   // The header button saves an open edit first, like the Settings button does.
-  location.hash = '#/ultimate-dashboard'; M.R.store.beginEdit(); beside(page()).props.onClick(); assert.equal(M.R.store.isEditing(), false)
+  location.hash = '#/ultimate-dashboard'; M.R.store.beginEdit(); press(); assert.equal(M.R.store.isEditing(), false)
   f.dispose(); assert.equal(f.calls.closed, 1, 'disabling the plugin closes the panel')
-  const g = setup(); setShell('portal'); g.byId('panel').data.run(); g.calls.work.at(-1)[1].onClose(); g.dispose()
+  const g = setup(); setShell('portal'); press(); g.calls.work.at(-1)[1].onClose(); g.dispose()
   assert.equal(g.calls.closed, 0, 'a panel the user closed is not closed twice')
 })
 
@@ -185,7 +221,7 @@ test('panel: opening it keeps the view on screen; only the page goes to the star
   setup(); setShell('portal')
   const [first, second] = M.R.store.get().views.map(v => v.id)
   assert.ok(second, 'the default layout has two views'); M.R.store.setPref('startView', first)
-  const open = props => { M.R.store.setActiveView(second); G.effects = []; page(props); const run = G.effects; G.effects = null; run.forEach(f => f()); return M.R.store.get().activeView }
+  const open = props => { M.R.store.setActiveView(second); mount(() => page(props)); return M.R.store.get().activeView }
   assert.equal(open({ side: true }), second); assert.equal(open(), first)
 })
 
