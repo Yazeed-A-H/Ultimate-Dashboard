@@ -45,7 +45,7 @@ Enable the plugin in every Hermes profile that should show data. Other install m
 
 Quick launch sits above the cards: shortcuts that type a skill or a prompt into a new chat. Nothing is sent until you press Send.
 
-A button in the Hermes status bar shows a health light and how many approvals and questions wait for you; a click opens the dashboard. It is on by default; the switch is **Show in the status bar** in **Settings → Plugins → Ultimate Dashboard**. In the redesigned Hermes, **Open beside the chat** (page header or command palette) shows the same dashboard in the side panel, in one column while the panel is narrow, and without layout editing.
+A button in the Hermes status bar shows a health light and how many approvals and questions wait for you; a click opens the dashboard. It is on by default; the switch is **Show in the status bar** in **Settings → Plugins → Ultimate Dashboard**. In the redesigned Hermes, **Open beside the chat** (page header) shows the same dashboard in the side panel, in one column while the panel is narrow, and without layout editing.
 
 ## Layout
 

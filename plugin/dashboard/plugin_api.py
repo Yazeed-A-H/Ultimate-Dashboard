@@ -22,7 +22,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 PLUGIN = "ultimate-dashboard"
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 FILES_SCAN_ROWS = 300
 SCHEMA = 1
 MAX_DOC_BYTES = 262144

@@ -4,14 +4,17 @@ import { KEYBINDS_AREA, PALETTE_AREA, queryClient, ROUTES_AREA, SIDEBAR_NAV_AREA
 import { shortcutLabel } from '../state/format.js'
 import { CSS } from './css.js'
 import { $clarify } from './data.js'
-import { hasPanel, onShellChange, STATUS_AREA } from './host-compat.js'
+import { STATUS_AREA } from './host-compat.js'
 import { BUNDLES, REDESIGN } from './i18n.js'
-import { closePanel, onEditKeys, openPanel, DashboardPage } from './page.jsx'
+import { closePanel, onEditKeys, DashboardPage } from './page.jsx'
 import { visible } from './parts.jsx'
 import { launch } from './quick.js'
 import { $doc, ID, R, start } from './runtime.js'
 import { General, LayoutsPage, PinnedPage, QuickLaunchPage } from './settings.jsx'
 import { PATH, StatusChip } from './status.jsx'
+
+// The same functions at every registration: Hermes mounts a settings page anew when its render function is another one, and the open page would lose its state.
+const general = () => <General />, quickLaunch = () => <QuickLaunchPage />, pinned = () => <PinnedPage />, layouts = () => <LayoutsPage />
 
 export default {
   id: ID,
@@ -31,39 +34,37 @@ export default {
 
     ctx.register({ id: 'page', area: ROUTES_AREA, data: { path: PATH }, render: () => <DashboardPage /> })
 
-    // Sidebar row + palette command + settings pages carry translated strings, so they are
-    // re-registered on a locale change or when the user renames the row.
+    // Sidebar row + palette command + settings pages carry strings fixed at registration, so they are re-registered when one of
+    // them changed: another locale, a renamed row, or the redesign's own wording ("Pinned routines"). Hermes announces a shell
+    // switch only to React, so our pages call this while one is on screen (useMounted).
     let off = null, sig = ''
     const labels = () => {
-      const p = $doc.get()?.prefs || {}
-      const next = `${ctx.i18n.t('nav')}|${p.navLabel}|${p.navIcon}`
+      const p = $doc.get()?.prefs || {}, t = k => ctx.i18n.t(k)
+      const next = JSON.stringify([t('title'), t('nav'), t('s.quick'), t('s.pinned'), t('s.layouts'), p.navLabel, p.navIcon])
       if (next === sig) return
       sig = next
       if (off) off()
-      const t = k => ctx.i18n.t(k)
       const offs = [
         ctx.registerMany([
           { id: 'nav', area: SIDEBAR_NAV_AREA, data: { codicon: p.navIcon || 'dashboard', label: p.navLabel || t('nav'), path: PATH } },
-          { id: 'open', area: PALETTE_AREA, data: { id: 'ultimate-dashboard.open', label: `${t('title')}: ${p.navLabel || t('nav')}`, keywords: ['today', 'dashboard', 'hermes'], run: () => host.navigate(PATH) } },
-          ...(hasPanel() ? [{ id: 'panel', area: PALETTE_AREA, data: { id: 'ultimate-dashboard.panel', label: `${t('title')}: ${t('act.beside')}`, keywords: ['today', 'dashboard', 'hermes', 'side', 'panel'], run: openPanel } }] : [])
+          { id: 'open', area: PALETTE_AREA, data: { id: 'ultimate-dashboard.open', label: `${t('title')}: ${p.navLabel || t('nav')}`, keywords: ['today', 'dashboard', 'hermes'], run: () => host.navigate(PATH) } }
         ]),
         ctx.registerSettingsPage?.({
-          id: 'settings', title: 'Ultimate Dashboard', icon: 'dashboard', render: () => <General />,
+          id: 'settings', title: 'Ultimate Dashboard', icon: 'dashboard', render: general,
           children: [
-            { id: 'quick-launch', title: t('s.quick'), render: () => <QuickLaunchPage /> },
-            { id: 'pinned-cron', title: t('s.pinned'), render: () => <PinnedPage /> },
-            { id: 'layouts', title: t('s.layouts'), render: () => <LayoutsPage /> }
+            { id: 'quick-launch', title: t('s.quick'), render: quickLaunch },
+            { id: 'pinned-cron', title: t('s.pinned'), render: pinned },
+            { id: 'layouts', title: t('s.layouts'), render: layouts }
           ]
         })
       ]
       off = () => offs.forEach(f => f && f())
     }
     labels()
-    const relabel = () => { sig = ''; labels() }
-    ctx.i18n.onLocaleChange(relabel)
-    ctx.onDispose(onShellChange(relabel)) // the redesign has its own wording ("Pinned routines"), and Hermes announces only locale changes
-    ctx.onDispose($doc.listen(() => labels()))
-    ctx.onDispose(() => { if (off) off() })
+    R.relabel = labels
+    ctx.i18n.onLocaleChange(labels)
+    ctx.onDispose($doc.listen(labels))
+    ctx.onDispose(() => { R.relabel = null; if (off) off() })
     ctx.onDispose(closePanel) // opened through host, so Hermes does not close it with the plugin
 
     // The status-bar chip comes and goes with its setting.

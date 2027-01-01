@@ -8,10 +8,11 @@ import { build } from 'esbuild'
 import { options } from '../tools/build-options.mjs'
 import { FLAT, FLAT_REDESIGN } from '../src/ui/i18n.js'
 
-const NEW = ['errorPageText', 'isEditableTarget', 'OVERLAY_SURFACE_SELECTOR'] // absent at v0.23.0
+const NEW = ['errorPageText', 'isEditableTarget', 'OVERLAY_SURFACE_SELECTOR', 'usePortalShell'] // absent at v0.23.0
 const NEW_SRC = `export const errorPageText = e => (/<html/.test(e?.message) ? 'The server answered with an error page.' : null)
 export const isEditableTarget = t => !!t?.isContentEditable
 export const OVERLAY_SURFACE_SELECTOR = '[role="dialog"],[role="menu"],[data-radix-popper-content-wrapper]'
+export const usePortalShell = () => globalThis.__h.portal
 export const STATUSBAR_AREAS = { left: 'statusBar.left', right: 'statusBar.right' }` // 0.23.0 has this one; left out of the old stub to show that a host without it still loads
 
 // Built from src/ in memory, so these tests follow the source; static.test.mjs checks that the committed file is the same build.
@@ -43,18 +44,7 @@ let overlays = []
 // Just enough DOM: an overlay element with a role and children, the way Radix nests them (wrapper > content > ...).
 const el = (role, ...children) => ({ getAttribute: k => (k === 'role' ? role : null), children, firstElementChild: children[0] || null })
 globalThis.window = {}
-globalThis.document = { hidden: false, documentElement: { dataset: {} }, head: { append() {} }, createElement: () => ({ remove() {} }), querySelector: () => null, querySelectorAll: s => (s.includes('[role="menu"]') ? overlays : []) }
-const observers = new Set()
-globalThis.MutationObserver = class {
-  constructor(fn) { this.fn = fn }
-  observe(target, o) { this.target = target; this.o = o; observers.add(this) }
-  disconnect() { observers.delete(this) }
-}
-// What Hermes does on a classic <-> redesign switch: only the attribute on <html> changes.
-const setShell = shell => {
-  if (shell) document.documentElement.dataset.shell = shell; else delete document.documentElement.dataset.shell
-  for (const o of [...observers]) if (o.target === document.documentElement && o.o.attributeFilter?.includes('data-shell')) o.fn([])
-}
+globalThis.document = { hidden: false, documentElement: {}, head: { append() {} }, createElement: () => ({ remove() {} }), querySelector: () => null, querySelectorAll: s => (s.includes('[role="menu"]') ? overlays : []) }
 
 const old = await import('../src/ui/host-compat.js'), now = await import('../src/ui/host-compat.js?new')
 const html = Object.assign(new Error('502: <html><body>Bad gateway</body></html>'))
@@ -83,34 +73,30 @@ test('pageKeysOff: field, contenteditable the host knows, and an open overlay; a
   overlays = []
 })
 
+test('side panel: only where the SDK says redesigned shell and the host has openWorkspace; a host without the hook has only Classic', () => {
+  const { host } = globalThis.__h
+  for (const [portal, open, want] of [[true, () => {}, true], [false, () => {}, false], [true, undefined, false]]) {
+    globalThis.__h.portal = portal; host.openWorkspace = open
+    assert.equal(now.usePortalShell(), portal); assert.equal(now.useHasPanel(), want)
+    assert.equal(old.usePortalShell(), false); assert.equal(old.useHasPanel(), false)
+  }
+  delete host.openWorkspace; delete globalThis.__h.portal
+})
+
 // ---------- the built bundle ----------
 function fakeCtx() {
-  const on = {}, timers = [], disposers = [], live = new Set(), calls = { i18n: [], invalidated: [] }
+  const on = {}, timers = [], live = new Set(), calls = { i18n: [], invalidated: [] }
   globalThis.__h.queryClient.invalidateQueries = q => { calls.invalidated.push([q.queryKey[1], q.refetchType]) }
   globalThis.__h.queryClient.removeQueries = () => {}
   const off = () => {}
   const reg = (...items) => { items.forEach(i => live.add(i)); return () => items.forEach(i => live.delete(i)) }
-  // `live`: the contributions registered right now; `dispose`: what Hermes runs on disable.
-  return { on, timers, calls, live, byId: id => [...live].find(i => i.id === id), dispose: () => disposers.forEach(f => f()), ctx: {
+  return { on, timers, calls, byId: id => [...live].find(i => i.id === id), ctx: {
     source: 'plugin:ud', i18n: { register: (...a) => { calls.i18n.push(a); return off }, t: k => k, onLocaleChange: () => off },
-    storage: { get: (k, d) => d, set() {} }, onDispose: f => { disposers.push(f) }, register: i => reg(i), registerMany: a => reg(...a), registerSettingsPage: p => reg(p), addEventListener: () => off,
+    storage: { get: (k, d) => d, set() {} }, onDispose() {}, register: i => reg(i), registerMany: a => reg(...a), registerSettingsPage: p => reg(p), addEventListener: () => off,
     setTimeout: (f, ms) => { timers.push([f, ms]); return off }, setInterval: () => off, onEvent: (type, f) => { on[type] = f; return off },
     rest: async () => { throw new Error('404: no backend') }
   } }
 }
-
-test('settings page titles follow a classic / redesign switch, and the watcher ends with the plugin', async () => {
-  const { default: plugin } = await import(bundleUrl.href)
-  setShell(null)
-  const f = fakeCtx(), before = observers.size
-  f.ctx.i18n.t = k => (document.documentElement.dataset.shell === 'portal' ? 'new ' : 'old ') + k // Hermes resolves the wording at the call
-  plugin.register(f.ctx)
-  const titles = () => { const p = [...f.live].filter(i => i.children); assert.equal(p.length, 1, 'one settings entry'); return p[0].children.map(c => c.title) }
-  assert.deepEqual(titles(), ['old s.quick', 'old s.pinned', 'old s.layouts'])
-  setShell('portal'); assert.deepEqual(titles(), ['new s.quick', 'new s.pinned', 'new s.layouts'])
-  setShell(null); assert.deepEqual(titles(), ['old s.quick', 'old s.pinned', 'old s.layouts'])
-  f.dispose(); assert.equal(observers.size, before)
-})
 
 test('the bundle asks for no export that Hermes 0.23.0 lacks, and loads and registers there', async () => {
   assert.ok(named('@hermes/plugin-sdk').length > 20, 'found the named imports')

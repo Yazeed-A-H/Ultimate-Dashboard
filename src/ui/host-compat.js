@@ -16,12 +16,8 @@ export const pageKeysOff = target => !!(target?.closest?.('input, textarea, [con
 // Where the status-bar chip goes; undefined on a host without that area. The typed helper `@hermes/plugin-sdk/status` does the same registration, but the subpath exists only from 1.1.
 export const STATUS_AREA = sdk.STATUSBAR_AREAS?.right
 
-// Classic or redesigned shell: Hermes 1.0+ marks the redesign on <html data-shell="portal">; the SDK has no event for a switch. Returns the disposer.
-export function onShellChange(fn) {
-  const o = new MutationObserver(fn)
-  o.observe(document.documentElement, { attributes: true, attributeFilter: ['data-shell'] })
-  return () => o.disconnect()
-}
-// The side panel beside a chat (openWorkspace with surface 'tool-panel') came with the redesigned shell in 1.0. Classic, and every older host,
-// ignores the surface and opens a second tab in the main area, which is only the page again: there it is not offered.
-export const hasPanel = () => typeof sdk.host.openWorkspace === 'function' && document.documentElement.dataset?.shell === 'portal'
+// Classic or redesigned shell. A host without the hook has only Classic.
+export const usePortalShell = sdk.usePortalShell ?? (() => false)
+// Only the redesigned shell has a side panel beside the chat. Classic opens openWorkspace's 'tool-panel' as a second tab in the main area, which is
+// only the page again: where there is no side panel, only the ordinary page is offered.
+export const useHasPanel = () => usePortalShell() && typeof sdk.host.openWorkspace === 'function'

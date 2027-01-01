@@ -11,7 +11,7 @@ import { anyFailed, comboLabel, greetingKey, holdFor, IS_MAC, isInternalJob, sho
 import { stripMode } from '../state/store.js'
 import { BODIES, settingsHref } from './cards.jsx'
 import { useCron, useModels, useSkills } from './data.js'
-import { hasPanel, pageKeysOff } from './host-compat.js'
+import { pageKeysOff, useHasPanel } from './host-compat.js'
 import { Icon } from './icon.jsx'
 import { Auto, CardCtx, Confirm, ModelName, SaveInput, useReturnFocus } from './parts.jsx'
 import { launch } from './quick.js'
@@ -59,7 +59,7 @@ function RefreshButton() {
 }
 
 function Header() {
-  const t = useT(), locale = useLocale(), doc = useDoc(), editing = useValue($editing), side = useContext(Side)
+  const t = useT(), locale = useLocale(), doc = useDoc(), editing = useValue($editing), side = useContext(Side), hasPanel = useHasPanel()
   const g = t(greetingKey(new Date().getHours()))
   const date = new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date())
   return (
@@ -78,7 +78,7 @@ function Header() {
           <Button variant="outline" size="sm" className="ht-off" data-edit-btn="" aria-disabled={editing || undefined} onClick={() => { if (!editing) R.store.beginEdit() }}><Icon name="edit" /><span>{t('act.editLayout')}</span></Button>
         </>}
         <Button variant="outline" size="sm" onClick={() => { if (R.store.isEditing()) R.store.commitEdit(); host.navigate(settingsHref()) }}><Icon name="settings-gear" /><span>{t('act.settings')}</span></Button>
-        {!side && hasPanel() ? <Button variant="outline" size="sm" aria-label={t('act.beside')} title={t('act.beside')} onClick={() => { if (R.store.isEditing()) R.store.commitEdit(); openPanel() }}><Icon name="split-horizontal" /></Button> : null}
+        {!side && hasPanel ? <Button variant="outline" size="sm" aria-label={t('act.beside')} title={t('act.beside')} onClick={() => { if (R.store.isEditing()) R.store.commitEdit(); openPanel() }}><Icon name="split-horizontal" /></Button> : null}
       </div>
     </header>
   )
@@ -501,9 +501,9 @@ function CardOptions() {
   )
 }
 
-// The dashboard as a tab in the panel beside the chat (redesigned shell, see hasPanel). Calling it again brings the open tab to the front.
+// The dashboard as a tab in the panel beside the chat (redesigned shell, see useHasPanel). Calling it again brings the open tab to the front.
 let closeSide = null
-export function openPanel() {
+function openPanel() {
   const p = R.store.get().prefs
   closeSide = host.openWorkspace(ID, { surface: 'tool-panel', title: p.navLabel || R.t('nav'), tabLead: () => <Icon name={p.navIcon} />, render: () => <DashboardPage side />, onClose: () => { closeSide = null } })
   // The panel belongs to a chat: on any other page Hermes keeps it mounted but off screen, so bring the chat back.

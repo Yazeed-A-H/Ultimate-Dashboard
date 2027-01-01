@@ -154,6 +154,7 @@ test('our dialogs follow the direction, one control width, Done/tips feedback wi
   assert.match(css, /--ht-ctl:/)
   assert.doesNotMatch(css, /\[data-slot/) // Hermes plugin catalog: desktop plugins stay inside the SDK surface
   assert.doesNotMatch(fs.readFileSync(path.join(root, 'plugin/desktop/plugin.js'), 'utf8'), /\[data-slot|ht-cfm|ConfirmDialog/)
+  assert.doesNotMatch(bundle, /data-shell|MutationObserver/) // same rule: the shell comes from the SDK (usePortalShell), not from Hermes' own markup
   for (const f of ['page.jsx', 'settings.jsx']) assert.match(src.find(([n]) => n === f)[1], /<Confirm open/) // confirms compose Dialog parts (.ht-dh via Confirm)
   const all = src.map(([, s]) => s).join('\n')
   assert.doesNotMatch(all, /inlineSize: '1[246]rem'.*aria-label/) // Settings controls share .ht-ctl
