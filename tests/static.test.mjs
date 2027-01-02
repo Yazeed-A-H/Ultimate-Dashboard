@@ -95,11 +95,11 @@ test('card ids, view names and removed i18n keys', () => {
   for (const k of ['card.k-wait', 'card.running', 'card.pinned-cron', 'wait.c', 'u.top', 's.range', 's.hideGreet', 's.backend', 'act.customize']) assert.equal(k in FLAT.en, false, k)
   assert.equal(FLAT.en['view.ops'], 'System'); assert.equal(FLAT.ar['view.ops'], 'النظام')
   assert.equal(FLAT.en['act.editLayout'], 'Edit layout'); assert.equal(FLAT.en['act.settings'], 'Settings')
-  for (const l of ['en', 'ar']) for (const id of ['approvals', 'recent-sessions', 'cron', 'usage', 'recent-files', 'services', 'machine', 'workers', 'job-result', 'health', 'logs', 'memory', 'skills', 'spend', 'activity', 'live', 'inbox', 'projects']) assert.ok(FLAT[l]['card.' + id] && FLAT[l]['desc.' + id], `${l} ${id}`)
+  for (const l of ['en', 'ar']) for (const id of ['approvals', 'recent-sessions', 'cron', 'usage', 'spare', 'recent-files', 'services', 'machine', 'workers', 'job-result', 'health', 'logs', 'memory', 'skills', 'spend', 'activity', 'live', 'inbox', 'projects']) assert.ok(FLAT[l]['card.' + id] && FLAT[l]['desc.' + id], `${l} ${id}`)
 })
 
 // Keys built at run time (`t('card.' + id)`): used when their prefix is one of these. Everything else must appear as a literal.
-const DYNAMIC = ['run.status.', 'cron.st.', 'svc.', 'card.', 'desc.', 'range.', 'tpl.', 'size.', 'opt.', 'f.', 'r.', 'icon.', 'imp.', 'greet.', 'view.', 'u.w.', 'u.d.', 'hl.', 'lv.t.']
+const DYNAMIC = ['run.status.', 'cron.st.', 'svc.', 'card.', 'desc.', 'range.', 'tpl.', 'size.', 'opt.', 'f.', 'r.', 'icon.', 'imp.', 'greet.', 'view.', 'u.w.', 'u.d.', 'hl.', 'lv.t.', 'quiet.']
 test('every i18n key is used (literally or by a known dynamic prefix)', () => {
   const text = [...src.map(([, s]) => s), ...allSrc].join('\n')
   const unused = Object.keys(FLAT.en).filter(k => !DYNAMIC.some(p => k.startsWith(p)) && !text.includes(`'${k}'`) && !text.includes(`"${k}"`) && !['nav', 'title'].includes(k))
@@ -126,7 +126,7 @@ test('bundle is minified and small', () => {
 
 test('the sources keep the a11y and cost promises', () => {
   const by = Object.fromEntries(src), data = by['data.js']
-  assert.match(data, /gatherUsage\(/); assert.match(data, /every === false \? false : 10 \* 60e3/, 'manual: no usage timer')
+  assert.match(data, /gatherUsage\(/); assert.match(data, /USAGE_MS = 10 \* 60e3/); assert.match(data, /every === false \? false : USAGE_MS/, 'manual: no usage timer')
   assert.match(data, /placeholderData: prev => prev/, 'last usage stays while the next loads')
   assert.match(data, /s\.status && s\.status !== 'idle'/, 'approval.pending only for sessions that are not idle')
   assert.match(data, /15e3 : 60e3/, 'approvals: 15 s while one waits, else 60 s')
@@ -160,6 +160,14 @@ test('our dialogs follow the direction, one control width, Done/tips feedback wi
   assert.doesNotMatch(all, /inlineSize: '1[246]rem'.*aria-label/) // Settings controls share .ht-ctl
   assert.match(all, /editChanged\(\)/)
   assert.match(all, /setPref\('hintDismissed', false\)/)
+})
+
+// Hermes' own markup is private: the plugin may lean on the SDK surface only (the catalog review sent 0.6.0 back for one such attribute).
+test('no file in src/ names a private Hermes attribute', () => {
+  const hermes = /data-(shell|rtl-mirror|icon-set|pixel-icon|slot|tour|sidebar|testid|tree-|pane-host|titlebar-cluster|chat-surface|session-switching|composer-target|hermes-)/
+  const dir = path.join(root, 'src'), files = fs.readdirSync(dir, { recursive: true }).filter(f => fs.statSync(path.join(dir, f)).isFile())
+  assert.ok(files.length > 10, `${files.length} files read`)
+  assert.deepEqual(files.filter(f => hermes.test(fs.readFileSync(path.join(dir, f), 'utf8'))), [])
 })
 
 test('the committed bundle is what tools/build.mjs builds from src/ now', async () => {
@@ -213,4 +221,15 @@ test('the Inbox and Projects cards only read: no inbox.read, and projects.tree i
 test('sidebar label and first view name are Dashboard / لوحة التحكم', () => {
   assert.equal(FLAT.en.nav, 'Dashboard'); assert.equal(FLAT.ar.nav, 'لوحة التحكم')
   assert.equal(FLAT.en['view.today'], 'Dashboard'); assert.equal(FLAT.ar['view.today'], 'لوحة التحكم')
+})
+
+test('the minimum Hermes version is the same in plugin.yaml, the catalog entry and both READMEs', () => {
+  const read = file => fs.readFileSync(path.join(root, file), 'utf8')
+  const declared = file => read(file).match(/^requires_hermes: ">=([\d.]+)"/m)[1]
+  const min = declared('plugin/plugin.yaml')
+  const catalog = 'catalog/ultimate-dashboard.yaml' // not part of the public export
+  if (fs.existsSync(path.join(root, catalog))) assert.equal(declared(catalog), min)
+  const said = file => [...read(file).matchAll(/(?:Requires Hermes|^Hermes) ([\d.]+) or later/gm)].map(m => m[1])
+  assert.deepEqual(said('README.md'), [min, min])
+  assert.deepEqual(said('plugin/README.md'), [min])
 })

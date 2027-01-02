@@ -89,6 +89,39 @@ test('liveView: `last` only when nothing runs, the ended section with the newest
   assert.deepEqual(liveView(undefined, undefined), { sections: [], last: null, running: 0 })
 })
 
+test('liveView: a running turn /live does not list yet (no tool call so far) is a section of its own', () => {
+  const row = (id, more) => ({ id, title: 'T ' + id, status: 'working', source: 'desktop', preview: 'secret', turn_started_at: 150, ...more })
+  const v = view([], [], [row('a'), row('b', { title: '', turn_started_at: null })])
+  assert.deepEqual(v.sections.map(s => [s.id, s.main.title, s.main.state, s.main.start, s.main.steps, s.main.blocks, s.workers]), [['b', '', 'running', undefined, undefined, [], []], ['a', 'T a', 'running', 150, undefined, [], []]])
+  assert.equal(v.running, 2); assert.doesNotMatch(JSON.stringify(v), /secret/)
+  assert.equal(view([grp('d1', 's1', true, [task(0, 'running')])], [main('s2')], [row('s1'), row('s2')]).sections.length, 2, 'a group or a main covers its row')
+  // no turn runs (idle, a chat being opened), or an internal source
+  for (const more of [{ status: 'idle' }, { status: 'starting', turn_started_at: null }, { status: 'resuming', turn_started_at: null }, { source: 'subagent' }, { source: 'tool' }]) assert.equal(view([], [], [row('a', more)]).sections.length, 0, JSON.stringify(more))
+  assert.equal(view([], [], [row('a', { status: 'starting' })]).sections.length, 1, 'the older gateway says "starting" while it builds the agent of a running turn')
+  const [late] = view([], [], [row('a', { turn_started_at: 230 })]).sections // newer than the /live answer: no negative time
+  assert.deepEqual([late.t0, late.t1], [230, 230])
+})
+
+test('liveView: a chat that waits for the user and /live does not list is a running section that says so', () => {
+  const w = { id: 'a', title: 'T', status: 'waiting', source: 'desktop', turn_started_at: 150 }
+  const [s] = view([], [], [w]).sections
+  assert.deepEqual([s.main.state, s.main.waits, s.main.start], ['running', true, 150])
+  for (const source of ['subagent', 'tool']) assert.equal(view([], [], [{ ...w, source }]).sections.length, 0)
+  const listed = view([], [main('a', { now: { at: 190, tools: ['terminal'] } })], [w]).sections
+  assert.deepEqual([listed.length, listed[0].main.waits], [1, false])
+})
+
+test('liveView: a chat /live lists without an open tool call (read between two calls, or the call is over 15 minutes old) stays while it waits for the user', () => {
+  const w = { id: 'a', title: 'T', status: 'waiting', source: 'desktop', turn_started_at: 150 }
+  const old = grp('g', 'a', false, [task(0, 'completed', { started: 100, ended: 120 })], 100)
+  for (const groups of [[], [old]]) {
+    const v = view(groups, [main('a', { turn_at: 150, now: null })], [w])
+    assert.deepEqual(v.sections.map(s => [s.id, s.main.state, s.main.waits, s.workers.length]), [['a', 'running', true, 0]])
+    assert.deepEqual([v.last, v.running], [null, 1])
+  }
+  assert.equal(view([], [main('a', { now: null })], [{ ...w, status: 'idle' }]).sections.length, 0)
+})
+
 test('liveView: a main running and its worker count both; newest section first', () => {
   const v = view([grp('o', 's1', true, [task(0, 'running')], 100), grp('n', 's2', true, [task(0, 'running', { started: 150 })], 150)],
     [main('s1', { now: { at: 190, tools: ['terminal'] } }), main('s2', { turn_at: 150 })])

@@ -31,14 +31,21 @@ export function usual(history, model) {
 export function liveView(live, active = [], history = null) {
   const mains = new Map((live?.mains || []).map(m => [m.id, m])), at = live?.at ?? Date.now() / 1e3
   const busy = new Set((active || []).filter(s => s.status && s.status !== 'idle' && s.status !== 'waiting').map(s => s.id))
+  const asks = new Set((active || []).filter(s => s.status === 'waiting').map(s => s.id)) // the chat waits for the user
   const by = new Map()
   for (const g of live?.groups || []) {
     const id = g.parent || g.id, sec = by.get(id) || by.set(id, { id, groups: [] }).get(id)
     sec.groups.push(g)
   }
+  // /live knows a chat only after its first tool call: until then only the live list says its turn runs, or waits for the user (a first call that needs an
+  // approval). "starting" without a turn clock is a chat being opened.
+  for (const s of active || []) {
+    const turn = asks.has(s.id) || s.status === 'working' || (s.status === 'starting' && !!s.turn_started_at)
+    if (turn && !mains.has(s.id) && !by.has(s.id) && s.source !== 'subagent' && s.source !== 'tool') mains.set(s.id, { id: s.id, title: s.title, turn_at: s.turn_started_at, now: null })
+  }
   for (const m of mains.values()) if (!by.has(m.id)) by.set(m.id, { id: m.id, groups: [] })
   const all = [...by.values()].map(({ id, groups: every }) => {
-    const m = mains.get(id), on = !!m?.now || busy.has(id) || every.some(g => g.tasks.some(k => k.status === 'running'))
+    const m = mains.get(id), on = !!m?.now || busy.has(id) || asks.has(id) || every.some(g => g.tasks.some(k => k.status === 'running'))
     // a running chat shows only its current turn's batches (still-running older ones too); an ended one keeps all, it can become `last`
     const groups = m?.turn_at != null && on ? every.filter(g => g.running || g.started >= m.turn_at - 5) : every
     // running first: the card has a height cap and scrolls, so finished Workers must not push them out of view
@@ -50,14 +57,16 @@ export function liveView(live, active = [], history = null) {
     })
     let main = null
     if (m) {
-      const blocks = blocksOf(m.last), now = m.now ? { at: m.now.at, tool: m.now.tools[0] } : null
-      const state = now || busy.has(id) ? 'running' : workers.some(w => w.state === 'running') ? 'waiting' : 'idle'
-      main = { kind: 'main', usual: null, late: false, key: id, title: m.title, state, start: m.turn_at ?? blocks[0]?.at ?? workers[0]?.start, end: state === 'idle' ? (ends(blocks) > -Infinity ? ends(blocks) : null) : null, steps: m.steps, blocks, now }
+      const blocks = blocksOf(m.last), now = m.now ? { at: m.now.at, tool: m.now.tools[0] } : null, helped = workers.some(w => w.state === 'running')
+      // also a chat /live lists without an open tool call: it was read between two calls, or the call is over 15 minutes old
+      const waits = asks.has(id) && !now && !helped
+      const state = now || busy.has(id) || waits ? 'running' : helped ? 'waiting' : 'idle'
+      main = { kind: 'main', waits, usual: null, late: false, key: id, title: m.title, state, start: m.turn_at ?? blocks[0]?.at ?? workers[0]?.start, end: state === 'idle' ? (ends(blocks) > -Infinity ? ends(blocks) : null) : null, steps: m.steps, blocks, now }
       if (main.state === 'idle' && main.end == null) main.end = main.start
     }
     const lanes = [main, ...workers].filter(Boolean), running = !!main && main.state !== 'idle' || workers.some(w => w.state === 'running')
     const starts = lanes.map(l => l.start).filter(Number.isFinite), t0 = starts.length ? Math.min(...starts) : at
-    const t1 = running ? at : Math.max(t0, ...lanes.map(l => l.end ?? -Infinity))
+    const t1 = running ? Math.max(at, t0) : Math.max(t0, ...lanes.map(l => l.end ?? -Infinity))
     return { id, main, workers, t0, t1, running, total: workers.length, done: workers.filter(w => w.state !== 'running').length }
   })
   const sections = all.filter(s => s.running).sort((a, b) => b.t0 - a.t0)

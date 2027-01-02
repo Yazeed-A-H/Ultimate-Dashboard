@@ -39,7 +39,8 @@ registerHooks({
 })
 
 const atom = v => { let x = v; const ls = new Set(); return { get: () => x, set: n => { x = n; ls.forEach(f => f(n)) }, listen: f => (ls.add(f), () => ls.delete(f)) } }
-globalThis.__h = { atom, host: {}, queryClient: {} }
+const still = v => ({ get: () => v, listen: () => () => {} }) // the host.state atoms the plugin follows
+globalThis.__h = { atom, host: { state: { connectionId: still(null), profile: still('default'), gatewayProfile: still('default'), focusedSessionOwner: still(null) } }, queryClient: {} }
 let overlays = []
 // Just enough DOM: an overlay element with a role and children, the way Radix nests them (wrapper > content > ...).
 const el = (role, ...children) => ({ getAttribute: k => (k === 'role' ? role : null), children, firstElementChild: children[0] || null })
@@ -111,7 +112,7 @@ test('the bundle asks for no export that Hermes 0.23.0 lacks, and loads and regi
   }
 })
 
-test('sessions.changed: the live list is re-read each time, the stored list, the Inbox and the Live tasks once per 10 s, and only marked old on "Only when I press Refresh"', async () => {
+test('sessions.changed: the live list is re-read each time, the stored list, the Inbox, the Live tasks and the Worker status once per 10 s, and only marked old on "Only when I press Refresh"', async () => {
   const { default: plugin } = await import(bundleUrl.href)
   const f = fakeCtx(); plugin.register(f.ctx)
   f.timers.length = 0; f.calls.invalidated.length = 0
@@ -119,12 +120,15 @@ test('sessions.changed: the live list is re-read each time, the stored list, the
   assert.deepEqual(f.calls.invalidated.map(x => x[0]), ['active', 'active', 'active'])
   assert.deepEqual(f.timers.map(t => t[1]), [10e3])
   f.timers.pop()[0]()
-  assert.deepEqual(f.calls.invalidated.slice(3), [['sessions', 'active'], ['inbox', 'active'], ['live', 'active']], 'a finished job run is a changed chat: this is the signal of Hermes\' own Inbox too; Workers of a chat this window has not opened send no other event')
+  // a chat starts to wait a moment after its tool call is written and sends nothing then: the live list is read once more
+  assert.deepEqual(f.calls.invalidated.slice(3).map(x => x[0]), ['active', 'sessions', 'inbox', 'live', 'delegation'])
+  assert.deepEqual(f.calls.invalidated.slice(4), [['sessions', 'active'], ['inbox', 'active'], ['live', 'active'], ['delegation', 'active']], 'a finished job run is a changed chat: this is the signal of Hermes\' own Inbox too; Workers of a chat this window has not opened send no other event')
   f.on['sessions.changed']({}); assert.equal(f.timers.length, 1, 'the next change starts a new wait')
   const m = fakeCtx(); m.ctx.storage.get = (k, d) => (k === 'doc' ? { rev: 0, doc: manualDoc } : d)
   plugin.register(m.ctx); m.timers.length = 0
   m.on['sessions.changed']({}); m.timers.pop()[0]()
-  assert.deepEqual(m.calls.invalidated.slice(-3), [['sessions', 'none'], ['inbox', 'none'], ['live', 'none']])
+  assert.equal(m.calls.invalidated.at(-5)[1], 'none', 'no page on screen (R.mounts 0): the late read of the live list only marks it old, as the first does')
+  assert.deepEqual(m.calls.invalidated.slice(-4), [['sessions', 'none'], ['inbox', 'none'], ['live', 'none'], ['delegation', 'none']])
 })
 
 test('cron.changed re-reads the Inbox, projects.changed the Projects card; both only mark them old on "Only when I press Refresh"', async () => {

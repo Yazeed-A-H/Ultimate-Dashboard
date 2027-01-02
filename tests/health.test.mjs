@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { evaluateHealth } from '../src/state/health.js'
+import { evaluateHealth, gatewayProblem } from '../src/state/health.js'
+import { isOverdue } from '../src/state/format.js'
 
 const up = { gateway_running: true, gateway_state: 'running' }
 const run = (o = {}) => evaluateHealth({ status: up, cron: [], ...o })
@@ -18,6 +19,11 @@ test('level: all clear and missing required sources', () => {
   assert.equal(evaluateHealth({ status: { gateway_running: false } }).level, 'bad')
 })
 
+test('level: a failed optional read is never "ok", and a found problem keeps its level', () => {
+  assert.deepEqual(run({ failed: ['mcp', 'usage'] }), { level: 'unknown', items: [], unchecked: ['mcp', 'usage'] })
+  assert.equal(run({ status: { gateway_running: false }, failed: ['mcp'] }).level, 'bad')
+})
+
 test('gateway', () => {
   for (const [status, sev, detail] of [
     [{ gateway_running: false }, 2, 'down'],
@@ -29,6 +35,34 @@ test('gateway', () => {
   // gateway down: platforms are not listed on top of it
   const down = evaluateHealth({ status: { gateway_running: false, gateway_platforms: { telegram: { state: 'fatal' } } }, cron: [] })
   assert.deepEqual(down.items.map(i => i.kind), ['gateway'])
+})
+
+test('gatewayProblem: down, stale or nothing', () => {
+  assert.equal(gatewayProblem({ gateway_running: false, gateway_state: 'degraded' }), 'down')
+  assert.equal(gatewayProblem({ gateway_running: true, gateway_state: 'startup_failed' }), 'down')
+  assert.equal(gatewayProblem({ gateway_running: true, gateway_state: 'degraded' }), 'stale')
+  assert.equal(gatewayProblem({ gateway_running: true, gateway_heartbeat_stale_s: 0 }), 'stale')
+  assert.equal(gatewayProblem(up), null)
+})
+
+test('overdue: a recurring job that is on, more than 15 minutes past its time', () => {
+  const now = Date.parse('2027-01-01T12:00:00Z'), ago = ms => new Date(now - ms).toISOString(), late = (o = {}) => isOverdue(job({ next_run_at: ago(36e5), ...o }), now)
+  assert.equal(late({ next_run_at: ago(15 * 60e3) }), false, 'exactly 15 minutes')
+  assert.equal(late({ next_run_at: ago(15 * 60e3 + 1000) }), true)
+  assert.equal(late({ schedule: 'every 5m' }), true); assert.equal(late({ state: 'scheduled' }), true)
+  assert.equal(late({ next_run_at: '2026-12-31T14:00:00.123456+03:00' }), true, 'as Hermes writes it')
+  assert.equal(late({ next_run_at: ago(-36e5) }), false)
+  for (const o of [{ schedule: 'once in 30m' }, { schedule: 'once at 2027-01-01 10:00' }, { enabled: false }, { state: 'paused' }, { state: 'completed' }, { state: 'disabled' }]) assert.equal(late(o), false, JSON.stringify(o))
+  for (const next_run_at of [null, undefined, '', 'soon']) assert.equal(late({ next_run_at }), false, String(next_run_at))
+})
+
+test('cron: an overdue job is an amber row; a failed one keeps its own, one row per job', () => {
+  const rows = o => run({ cron: [job(o)] })
+  assert.deepEqual(rows({ overdue: true, last_status: 'ok' }).items, [{ sev: 1, kind: 'cron', name: 'Backup', detail: 'overdue', fix: 'cron' }])
+  assert.equal(rows({ overdue: true }).level, 'warn')
+  assert.deepEqual(rows({ overdue: true, last_status: 'cancelled' }).items.map(i => i.detail), ['overdue'])
+  assert.deepEqual(rows({ overdue: true, last_status: 'error' }).items.map(i => [i.sev, i.detail]), [[2, 'failed']])
+  assert.equal(rows({ overdue: true, enabled: false }).level, 'ok')
 })
 
 test('platforms', () => {

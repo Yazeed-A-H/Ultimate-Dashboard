@@ -16,6 +16,7 @@ const DEFS = [
   ['recent-sessions', 'comment-discussion', ['m', 'l', 'xl'], 'l', [fields('status', 'model', 'messages', 'time'), RANGE]],
   ['cron', 'watch', ['m', 'l', 'xl'], 'xl', [fields('schedule', 'last', 'next', 'note', 'week'), { key: 'pinnedOnly', type: 'bool' }]],
   ['usage', 'graph', ['m', 'l', 'xl'], 'm', [PROVIDERS, PCT('warn')]],
+  ['spare', 'flame', ['m', 'l'], 'm', []], // not 'rocket': the redesigned Hermes draws that one as a send arrow, and this card sends nothing
   ['recent-files', 'folder-opened', ['m', 'l', 'xl'], 'l', [fields('type', 'session', 'time'), RANGE]],
   ['services', 'server-process', ['m', 'l'], 'm', []],
   ['machine', 'vm', ['m', 'l'], 'm', [fields('cpu', 'memory', 'disk', 'uptime'), PCT('warnCpu'), PCT('warnMem'), PCT('warnDisk')]],
@@ -33,6 +34,10 @@ const DEFS = [
 ]
 // Cards the user can add many times. A stored instance id is `<base>~<6 chars [a-z0-9]>`; the bare base id is the TYPE and is never stored.
 const MULTI = new Set(['job-result'])
+// Cards with a real "nothing to report" state (state/quiet.js): they get the option "When to show".
+const QUIET = new Set(['approvals', 'cron', 'usage', 'spare', 'services', 'machine', 'workers', 'job-result', 'health', 'memory', 'inbox', 'live'])
+// The options a card has when it is added, and after Reset. Never applied on load: "Always" is stored as nothing.
+const START = { spare: { quiet: true } }
 export const MAX_INSTANCES = 12
 const INSTANCE = /^[a-z0-9]{6}$/, JOB_ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -49,7 +54,7 @@ export const ALIASES = new Map([
 ])
 
 export const CARDS = DEFS.map(([id, icon, sizes, defaultSize, extra]) => ({
-  id, icon, sizes, defaultSize, multi: MULTI.has(id), options: [...extra, ...COMMON]
+  id, icon, sizes, defaultSize, multi: MULTI.has(id), start: START[id] || {}, options: [...extra, ...(QUIET.has(id) ? [{ key: 'quiet', type: 'bool' }] : []), ...COMMON]
 }))
 // Map, not an object: ids like "__proto__" from imported JSON must not resolve.
 const BY = new Map(CARDS.map(c => [c.id, c]))
@@ -72,6 +77,7 @@ export function sanitizeOptions(id, o) {
   const f = def.options.find(x => x.key === 'fields')
   if (f && Array.isArray(o.fields)) out.fields = [...new Set(o.fields)].filter(k => f.choices.includes(k))
   if (hasOption(id, 'pinnedOnly') && o.pinnedOnly === true) out.pinnedOnly = true
+  if (hasOption(id, 'quiet') && o.quiet === true) out.quiet = true
   if (hasOption(id, 'job') && typeof o.job === 'string' && JOB_ID.test(o.job)) out.job = o.job
   if (hasOption(id, 'range') && RANGES.includes(o.range)) out.range = o.range
   for (const x of def.options) if (x.type === 'pct' && Number.isInteger(o[x.key]) && o[x.key] >= WARN.min && o[x.key] <= WARN.max) out[x.key] = o[x.key]

@@ -8,14 +8,26 @@ const PLATFORM_DETAIL = ['fatal', 'retrying', 'paused']
 
 // A one-shot with no next run can never turn green by itself: 7 days after its last run it is history (the Cron card still lists it).
 // Recurring jobs never expire, not even without a next run (Hermes retries those); an unreadable time keeps the job counted.
-const isPast = (j, now) => /^once\b/i.test(scheduleRaw(j)) && !j.next_run_at && now - Date.parse(j.last_run_at) > 7 * 864e5
+export const isPast = (j, now) => /^once\b/i.test(scheduleRaw(j)) && !j.next_run_at && now - Date.parse(j.last_run_at) > 7 * 864e5
 
-export function evaluateHealth({ status, cron, mcp, usage, now = Date.now() } = {}) {
+// A job counts when it is on, not internal, not history, and it did not run on time or its last run ended some other way than ok.
+export const jobProblem = (j, now = Date.now()) => {
+  if (isOff(j) || isInternalJob(j) || isPast(j, now)) return false
+  const st = cronSt(j)
+  return !!j.overdue || (!!st && st !== 'ok')
+}
+
+// A gateway that is stopped, or one that runs but does not respond.
+export const gatewayProblem = s => (!s.gateway_running || s.gateway_state === 'startup_failed' ? 'down' : s.gateway_state === 'degraded' || s.gateway_heartbeat_stale_s != null ? 'stale' : null)
+
+// `failed`: reads that ended in an error, also over old data. The status-bar button passes none.
+export function evaluateHealth({ status, cron, mcp, usage, failed = [], now = Date.now() } = {}) {
   const items = [], add = (sev, kind, name, detail, fix = null) => items.push({ sev, kind, name, detail, fix })
   if (status) {
-    if (!status.gateway_running || status.gateway_state === 'startup_failed') add(2, 'gateway', '', 'down', 'messaging')
+    const gateway = gatewayProblem(status)
+    if (gateway === 'down') add(2, 'gateway', '', 'down', 'messaging')
     else {
-      if (status.gateway_state === 'degraded' || status.gateway_heartbeat_stale_s != null) add(1, 'gateway', '', 'stale', 'messaging')
+      if (gateway) add(1, 'gateway', '', gateway, 'messaging')
       for (const [k, v] of Object.entries(status.gateway_platforms || {})) {
         const st = String(v?.state || '').toLowerCase()
         if (PLATFORM_OK.has(st)) continue
@@ -26,9 +38,9 @@ export function evaluateHealth({ status, cron, mcp, usage, now = Date.now() } = 
     if (p === 'critical' || p === 'elevated') add(p === 'critical' ? 2 : 1, 'disk', '', p)
   }
   for (const j of cron || []) {
-    if (isOff(j) || isInternalJob(j) || isPast(j, now)) continue
-    const st = cronSt(j), bad = isFailed(st)
-    if (st && st !== 'ok') add(bad ? 2 : 1, 'cron', j.name || j.job_id, bad ? 'failed' : 'other', 'cron')
+    if (!jobProblem(j, now)) continue
+    const bad = isFailed(cronSt(j))
+    add(bad ? 2 : 1, 'cron', j.name || j.job_id, bad ? 'failed' : j.overdue ? 'overdue' : 'other', 'cron')
   }
   for (const s of mcp || []) {
     // shortcut: local vs remote is judged by transport only (rows carry no URL), so a stopped loopback http server can show amber; upgrade if people report it.
@@ -41,7 +53,7 @@ export function evaluateHealth({ status, cron, mcp, usage, now = Date.now() } = 
     else if (top >= WARN.def) add(1, 'usage', u.name || u.slug, 'near')
   }
   items.sort((a, b) => b.sev - a.sev || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || String(a.name).localeCompare(String(b.name)))
-  // A required source that did not load is never green.
-  const unchecked = [['status', status], ['cron', cron]].filter(([, v]) => v === undefined).map(([k]) => k)
+  // A required source that did not load, or a read that failed, is never green.
+  const unchecked = [...new Set([...[['status', status], ['cron', cron]].filter(([, v]) => v === undefined).map(([k]) => k), ...failed])]
   return { level: items.length ? (items[0].sev === 2 ? 'bad' : 'warn') : unchecked.length ? 'unknown' : 'ok', items, unchecked }
 }

@@ -41,6 +41,8 @@ export const CSS = `
 .ht-in { max-inline-size: 90rem; margin-inline: auto; padding: 1.25rem 1.5rem 3rem; }
 .ht-vh { position: absolute; inline-size: 1px; block-size: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .ht .codicon[class*='codicon-'] { flex: none; line-height: 1; }
+/* mirrored once, by us, in every shell: Hermes' own flip (the scale property) is off on these icons, or the two would cancel out */
+.ht-flip { scale: none !important; }
 [dir='rtl'] .ht-flip { transform: scaleX(-1); }
 .ht-mono { font-family: var(--ht-mono); font-size: 0.6875rem; }
 .ht-sec { color: var(--ht-text-2); }
@@ -77,7 +79,7 @@ export const CSS = `
 /* quick launch */
 .ht-ql { margin-block-end: 1rem; }
 /* beats .ht-textarea (defined later): short box, UI font */
-.ht-ql .ht-ql-in { inline-size: 100%; min-block-size: 0; margin-block-end: 0.5rem; resize: vertical; font-family: inherit; }
+.ht-ql .ht-ql-in, .ht-sq-add .ht-ql-in { inline-size: 100%; min-block-size: 0; margin-block-end: 0.5rem; resize: vertical; font-family: inherit; }
 .ht-ql-cap { display: flex; align-items: center; justify-content: flex-start; gap: 0.75rem; margin-block-end: 0.5rem; }
 .ht-ql-t { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; font-weight: 500; color: var(--ht-text-2); }
 .ht-ql-list { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -97,6 +99,11 @@ export const CSS = `
 .ht-card { --py: 0.75rem; position: relative; display: flex; flex-direction: column; min-inline-size: 0; background: var(--ht-card); border: 1px solid var(--ht-border); border-radius: var(--ht-radius); overflow: hidden; }
 .ht-card[data-size='s'] { grid-column: span 3; } .ht-card[data-size='m'] { grid-column: span 4; } .ht-card[data-size='l'] { grid-column: span 6; } .ht-card[data-size='xl'] { grid-column: 1 / -1; }
 .ht-card[data-density='compact'] { --py: 0.375rem; }
+/* quiet mode: the line under the cards, and the edit-mode tag */
+.ht-qt { grid-column: 1 / -1; display: grid; justify-items: center; gap: 0.375rem; padding: 0.75rem 1rem; text-align: center; font-size: 0.75rem; color: var(--ht-text-2); }
+.ht-qt h2 { font-size: 0.9375rem; font-weight: 500; color: var(--ht-text); }
+.ht-qt .ht-link { text-decoration: underline; }
+.ht-editing .ht-card-h { flex-wrap: wrap; }
 .ht-card-h { display: flex; align-items: center; gap: 0.5rem; min-block-size: 3rem; padding: 0.5rem 1rem; border-block-end: 1px solid var(--ht-line-2); }
 .ht-card-h > .ht-hi { color: var(--ht-text-2); font-size: 0.875rem; }
 .ht-card-t { min-inline-size: 0; font-size: 0.8125rem; font-weight: 500; line-height: 1.25; overflow-wrap: anywhere; }
@@ -195,6 +202,11 @@ export const CSS = `
 .ht-us-l { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.125rem 0.75rem; font-size: 0.75rem; }
 .ht-us-l > span:first-child { display: inline-flex; align-items: center; gap: 0.5rem; }
 .ht-us-v { color: var(--ht-text-2); font-variant-numeric: tabular-nums; }
+/* spare quota: the big tasks and the field that adds one */
+.ht-sq-x { display: grid; justify-items: start; gap: 0.125rem; min-inline-size: 0; }
+.ht-sq-l { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.ht-sq-add { display: flex; align-items: flex-end; gap: 0.5rem; padding: 0.5rem 1rem; }
+.ht-sq-add .ht-ql-in { flex: 1; min-inline-size: 0; margin: 0; }
 .ht-kv-r { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0.75rem; align-items: baseline; padding: calc(var(--py) * 0.75) 1rem; }
 .ht-kv-r + .ht-kv-r { border-block-start: 1px solid var(--ht-line-3); }
 .ht-kv-r dt { font-size: 0.75rem; color: var(--ht-text-2); }
@@ -393,7 +405,7 @@ button.ht-ctl, .ht-ctl .ht-sv { text-align: start; }
 }
 /* Arabic needs about 1px more than Latin at small sizes */
 [dir='rtl'] :is(.ht-count, .ht-warnb, .ht-tag, .ht-list-pick small) { font-size: 0.75rem; }
-[dir='rtl'] :is(.ht-date, .ht-rng button, .ht-ql-t, .ht-ql-s, .ht-card-r, .ht-card-f, .ht-state-d, .ht-jr-d, .ht-empty, .ht-rw-time, .ht-rw-m, .ht-lv-m, .ht-lv-tm, .ht-lv-of, .ht-more, .ht-link, .ht-us-l, .ht-kv-r dt, .ht-tile-l, .ht-sub-t, .ht-dt thead th, .ht-editbar-hint, .ht-gal-d, .ht-banner, .ht-adv > summary, .ht-fld, .ht-set-d, .ht-sc-m, .ht-keyf-e, .ht-kbd) { font-size: 0.8125rem; }
+[dir='rtl'] :is(.ht-date, .ht-rng button, .ht-ql-t, .ht-ql-s, .ht-card-r, .ht-card-f, .ht-state-d, .ht-jr-d, .ht-empty, .ht-qt, .ht-rw-time, .ht-rw-m, .ht-lv-m, .ht-lv-tm, .ht-lv-of, .ht-more, .ht-link, .ht-us-l, .ht-kv-r dt, .ht-tile-l, .ht-sub-t, .ht-dt thead th, .ht-editbar-hint, .ht-gal-d, .ht-banner, .ht-adv > summary, .ht-fld, .ht-set-d, .ht-sc-m, .ht-keyf-e, .ht-kbd) { font-size: 0.8125rem; }
 /* uppercase and tracking do not exist in Arabic (tracking also breaks the joins) */
 [dir='rtl'] .ht-sub-t { letter-spacing: 0; text-transform: none; }
 /* v06-shell */
@@ -415,6 +427,10 @@ button.ht-ctl, .ht-ctl .ht-sv { text-align: start; }
 .ht-inb-m { flex-wrap: nowrap; min-inline-size: 0; }
 .ht-inb-m > .ht-st { flex: none; }
 .ht-inb-p { flex: 1; min-inline-size: 0; text-align: -webkit-match-parent; text-align: match-parent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a cut title keeps its start: dir="auto" sits on the cut element, which still aligns with the card */
+:is(.ht-lv-t, .ht-ql-l, .ht-sc-l) { text-align: -webkit-match-parent; text-align: match-parent; }
+/* an empty dir="auto" field reads as English: its placeholder follows the interface until something is typed */
+[dir='rtl'] :is(.ht-dlg, .ht-set) input[dir='auto']:placeholder-shown { direction: rtl; }
 /* v06-actions */
 /* an action button takes its own column at the end of a row, and only when the row has one */
 .ht-act { justify-self: start; }

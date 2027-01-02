@@ -7,6 +7,7 @@ writes it. Every read failure answers {"available": false, "reason": ...} instea
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 from contextlib import closing
 from datetime import datetime, timedelta
@@ -22,13 +23,13 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 PLUGIN = "ultimate-dashboard"
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 FILES_SCAN_ROWS = 300
 SCHEMA = 1
 MAX_DOC_BYTES = 262144
 MAX_DOC_DEPTH = 64  # real documents nest about 8 levels
 MAX_STATE_FILE_BYTES = MAX_DOC_BYTES * 4  # ensure_ascii escaping can triple a saved document
-ENVELOPE_SLACK = 1024  # {"base_rev", "doc"} wrapper around a document of at most MAX_DOC_BYTES
+ENVELOPE_SLACK = 1024  # {"base_rev", "doc", "store"} wrapper around a document of at most MAX_DOC_BYTES
 MAX_JOB_OUTPUT_BYTES = 65536
 MAX_MEMORY_BYTES = 262144
 MEMORY_DELIMITER = "\n§\n"  # tools/memory_tool_store.py ENTRY_DELIMITER
@@ -86,6 +87,14 @@ def _state_path() -> Path:
     # One document per profile (plugin_data_dir follows the profile). Not per signed-in user: native
     # Desktop requests carry no dashboard session, so a per-user file would split Desktop from the Webapp.
     return _data_dir() / "state.json"
+
+
+def _store(path: Path) -> str:
+    # Names the file behind an answer: this machine and this path. Desktop can name another agent than the one its request
+    # reaches (hermes-agent#174578), and only the backend knows whose file it is. Computed, never stored.
+    # fsencode for both: a name the locale cannot decode comes back with surrogates, which .encode() refuses.
+    key = os.fsencode(socket.gethostname()) + b"\0" + os.fsencode(os.path.realpath(path))
+    return hashlib.sha256(key).hexdigest()[:16]
 
 
 def _reject_constant(name):
@@ -170,7 +179,8 @@ async def health():
 async def get_state():
     def read():
         with _lock:
-            return _read_state(_state_path())
+            path = _state_path()
+            return {**_read_state(path), "store": _store(path)}
     return await asyncio.to_thread(read)  # file I/O stays off the event loop
 
 
@@ -212,13 +222,15 @@ async def put_state(request: Request):
 
     def save():
         with _lock:
-            cur = _read_state(path)
-            if base != cur.get("rev", 0):
+            cur, own = _read_state(path), _store(path)
+            # A save meant for another file writes nothing, whatever its rev. An older client sends no `store` and saves as
+            # before; null means "I know no file yet", and gets the name instead of a write.
+            if ("store" in body and body["store"] != own) or base != cur.get("rev", 0):
                 # A 200 with conflict:true, not a 409: ctx.rest flattens HTTP errors into a message string.
-                return {"conflict": True, **cur}
+                return {"conflict": True, **cur, "store": own}
             nxt = {"rev": cur.get("rev", 0) + 1, "updated_at": time.time(), "doc": doc}
             _write_state(path, nxt)
-            return {"conflict": False, "rev": nxt["rev"], "updated_at": nxt["updated_at"]}
+            return {"conflict": False, "rev": nxt["rev"], "updated_at": nxt["updated_at"], "store": own}
     return await asyncio.to_thread(save)
 
 

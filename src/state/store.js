@@ -78,8 +78,8 @@ export function cleanShortcut(x, id) {
   if (!x || typeof x !== 'object') return null
   const skill = str(x.skill, 80).replace(/^\//, ''), prompt = str(x.prompt, 2000)
   if (/\s/.test(skill) || (!skill && !prompt)) return null // a skill (one token) or free text, at least one
-  const m = cleanModel(x)
-  return { id, label: str(x.label, 40), skill, provider: m ? m.provider : null, model: m ? m.model : null, prompt, target: x.target === 'current' ? 'current' : 'new', key: cleanCombo(x.key) }
+  const m = cleanModel(x), parked = x.parked === true // a big task (Spare quota): no current chat and no key, both would skip its model rule
+  return { id, label: str(x.label, 40), skill, provider: m ? m.provider : null, model: m ? m.model : null, prompt, target: !parked && x.target === 'current' ? 'current' : 'new', key: parked ? '' : cleanCombo(x.key), ...(parked ? { parked } : {}) }
 }
 
 function cleanCards(list, where, ign) {
@@ -237,13 +237,13 @@ export function createStore(initial) {
       })
       return true
     },
-    resetCard(id) { const i = inView(id); if (i < 0) return false; mutate(() => { const c = av().cards[i]; c.size = getCard(id).defaultSize; c.options = {} }); return true },
+    resetCard(id) { const i = inView(id); if (i < 0) return false; mutate(() => { const c = av().cards[i]; c.size = getCard(id).defaultSize; c.options = { ...getCard(id).start } }); return true },
     // Multi card types: the bare id always makes a new instance and returns its id; false at the cap.
     addCard(id, size, options) {
       const def = getCard(id); if (!def || inView(id) >= 0) return false
       if (atCap(av().cards, id)) return false
       const nid = def.multi && id === def.id ? newInstance(id) : id
-      mutate(() => { av().cards.push({ id: nid, size: def.sizes.includes(size) ? size : def.defaultSize, options: sanitizeOptions(nid, options) }) })
+      mutate(() => { av().cards.push({ id: nid, size: def.sizes.includes(size) ? size : def.defaultSize, options: sanitizeOptions(nid, { ...def.start, ...options }) }) })
       return nid === id ? true : nid
     },
     removeCard(id) { const i = inView(id); if (i < 0) return false; mutate(() => { av().cards.splice(i, 1) }); return true },

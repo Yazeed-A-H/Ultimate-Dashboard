@@ -215,6 +215,10 @@ export function scheduleText(j, locale, t) {
   return raw
 }
 
+// A recurring job more than 15 minutes past its time did not run: Hermes' own grace (hermes_cli/cron.py, _OVERDUE_GRACE_SECONDS).
+// One-time jobs are left out: their time stays in place while they run, and the list does not say that a run is in flight.
+export const isOverdue = (j, now) => !isOff(j) && j.state !== 'completed' && j.state !== 'disabled' && !/^once\b/i.test(scheduleRaw(j)) && now - Date.parse(j.next_run_at) > 15 * 60e3
+
 // Keeps a busy state on screen for at least `ms`, so a fast refresh is still seen. Resolves with the promise's value.
 export const holdFor = async (p, ms, sleep) => (await Promise.all([p, sleep(ms)]))[0]
 // True when any of the given query states ended in error (a refresh that left a card failed).

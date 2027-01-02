@@ -10,10 +10,44 @@ const ids = s => s.activeView().cards.map(c => c.id)
 
 test('cards: proto ids never resolve; options sanitized', () => {
   assert.equal(getCard('__proto__'), undefined)
-  assert.equal(CARDS.length, 18)
+  assert.equal(CARDS.length, 19)
   assert.deepEqual(CARDS.filter(c => c.multi).map(c => c.id), ['job-result'])
   assert.deepEqual(sanitizeOptions('recent-files', { range: '7d', fields: ['type', 'bogus', 'type'], title: '  x  ', evil: 1 }), { range: '7d', fields: ['type'], title: 'x' })
   assert.deepEqual(sanitizeOptions('services', { range: '7d' }), {}) // services has no range
+})
+
+test('cards: "only when needed" is stored only as true, on cards with a quiet state, and is off in the templates', () => {
+  for (const id of ['approvals', 'cron', 'usage', 'spare', 'services', 'machine', 'workers', 'job-result', 'health', 'memory', 'inbox', 'live']) assert.deepEqual(sanitizeOptions(id, { quiet: true }), { quiet: true }, id)
+  for (const id of ['recent-sessions', 'recent-files', 'logs', 'skills', 'spend', 'activity', 'projects']) assert.deepEqual(sanitizeOptions(id, { quiet: true }), {}, id)
+  for (const quiet of [false, 1, 'true', null]) assert.deepEqual(sanitizeOptions('approvals', { quiet }), {}, String(quiet))
+  assert.equal(BUILTIN_TEMPLATES.some(t => t.cards.some(c => c.options.quiet)), false)
+  const s = createStore(), of = () => s.activeView().cards.find(c => c.id === 'approvals').options
+  s.setOptions('approvals', { quiet: true }); assert.deepEqual(of(), { quiet: true })
+  s.setOptions('approvals', { quiet: null }); assert.deepEqual(of(), {})
+})
+
+test('cards: Spare quota starts with "only when needed" when added and on Reset; "always" stays through a reload, import and templates', () => {
+  assert.deepEqual(CARDS.filter(c => Object.keys(c.start).length).map(c => [c.id, c.start]), [['spare', { quiet: true }]])
+  const s = createStore(), of = t => t.activeView().cards.find(c => c.id === 'spare').options
+  assert.equal(s.addCard('spare'), true); assert.deepEqual(of(s), { quiet: true })
+  s.setOptions('spare', { quiet: null }); assert.deepEqual(of(s), {}, 'Always is stored as nothing')
+  const reload = createStore(s.get()); assert.deepEqual(of(reload), {})
+  const imported = createStore(); imported.importJSON(s.exportJSON()); assert.deepEqual(of(imported), {})
+  assert.equal(imported.replace(JSON.parse(s.exportJSON())).ok, true); assert.deepEqual(of(imported), {}, 'sync')
+  const tpl = s.saveTemplate('T'); s.applyTemplate(tpl); assert.deepEqual(of(s), {})
+  assert.equal(s.resetCard('spare'), true); assert.deepEqual(of(s), { quiet: true })
+  s.removeCard('spare'); assert.equal(s.toggleCard('spare'), true); assert.deepEqual(of(s), { quiet: true })
+  s.removeCard('spare'); s.addCard('spare', 'l', { quiet: false, title: 'T' }); assert.deepEqual(of(s), { title: 'T' }, 'options given to addCard win')
+  s.resetCard('spare'); of(s).title = 'x'; assert.deepEqual(CARDS.find(c => c.id === 'spare').start, { quiet: true }, 'a card never shares the start object')
+})
+
+test('shortcuts: a big task keeps parked only as true, has no key and no current chat, and survives export', () => {
+  const s = createStore(), of = id => s.get().shortcuts.find(x => x.id === id)
+  const id = s.addShortcut({ prompt: 'audit', parked: true, key: 'mod+shift+k', target: 'current' })
+  assert.deepEqual(of(id), { id, label: '', skill: '', provider: null, model: null, prompt: 'audit', target: 'new', key: '', parked: true })
+  for (const parked of [false, 1, 'true', null, undefined]) assert.equal('parked' in of(s.addShortcut({ prompt: 'p', parked })), false, String(parked))
+  assert.equal(s.updateShortcut(id, { label: 'L' }), true); assert.equal(of(id).parked, true)
+  const t = createStore(); assert.equal(t.importJSON(s.exportJSON()).ok, true); assert.deepEqual(t.get().shortcuts, s.get().shortcuts)
 })
 
 test('templates fill full rows at 12 columns', () => {
