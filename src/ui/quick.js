@@ -3,7 +3,7 @@
 // session.create {model, provider} -> openSession -> setDraft. Without one, or if that fails:
 // newChat -> setDraft('new') and a toast naming the model to pick by hand.
 import { host } from '@hermes/plugin-sdk'
-import { modelLabel, shortcutDraft, withExtra } from '../state/format.js'
+import { modelLabel, shortcutDraft, shortcutLabel, withExtra } from '../state/format.js'
 import { R } from './runtime.js'
 
 const sleep = ms => new Promise(res => R.ctx.setTimeout(res, ms))
@@ -55,6 +55,16 @@ function hintTyped() {
   } catch { /* storage full: no hint */ }
 }
 
+// Delete a shortcut or a big task, with Undo (the settings page and the Spare quota card).
+export function removeShortcut(sc) {
+  const store = R.store // the Undo can be clicked with another agent in front: it acts on the layout this came from
+  const i = store.get().shortcuts.findIndex(x => x.id === sc.id)
+  if (!store.deleteShortcut(sc.id)) return
+  // The key may have been given to another shortcut meanwhile; then it comes back without it.
+  const undo = () => { const id = store.addShortcut(sc) || store.addShortcut({ ...sc, key: '' }); if (id) store.moveShortcut(id, i) }
+  host.notify({ kind: 'info', message: R.t('s.removed', { name: shortcutLabel(sc) }), durationMs: 8000, action: { label: R.t('act.undo'), onClick: undo } })
+}
+
 // A second click or key repeat while one launch runs (or within 500 ms after it) would open a second chat.
 // The guard belongs to its ctx: after disable -> enable a launch that was cut off cannot block the new one.
 let guard = null // { ctx, until }
@@ -86,6 +96,8 @@ async function launchNew(sc, extra) {
       if (await typeDraft(id, draft)) return { ok: true, bound: true }
     } catch { /* fall through to a plain new chat */ }
   }
+  // A big task (Spare quota) has no such fallback: a plain chat takes the composer's last model, maybe on another, paid provider.
+  if (sc.parked) { host.notify({ kind: 'warning', message: R.t('sq.failed', { model: modelLabel(sc.model) }) }); return { ok: false, bound: false } }
   const opened = await openNewChat()
   const ok = await typeDraft('new', draft)
   if (!opened && !ok) host.notify({ kind: 'warning', message: R.t('ql.noComposer') })

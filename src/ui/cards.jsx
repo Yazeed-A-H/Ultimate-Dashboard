@@ -1,16 +1,17 @@
 // One component per card id. Each returns { meta, body, foot } through <Frame> (page.jsx renders
 // the header, edit controls and footer). Data only from real doors; never sample data.
-import { APPROVAL_RESPOND_TIMEOUT_MS, Button, host, pluginSettingsHref, SegmentedControl, Streamdown, useQueryClient } from '@hermes/plugin-sdk'
+import { APPROVAL_RESPOND_TIMEOUT_MS, Button, host, pluginSettingsHref, SegmentedControl, Streamdown, useQueryClient, useValue } from '@hermes/plugin-sdk'
 import { useEffect, useRef, useState } from 'react'
 import { burn } from '../state/burn.js'
-import { bytesText, CRON_STATUSES, isFailed, isInternalJob, isOff, platformName, rangeStart, sortWindows, usageText, WARN, scheduleRaw, scheduleText, isDelivery, cronSt } from '../state/format.js'
+import { bytesText, CRON_STATUSES, isFailed, isInternalJob, platformName, rangeStart, sortWindows, usageText, scheduleRaw, scheduleText, isDelivery, cronSt } from '../state/format.js'
 import { upcomingRuns } from '../state/cronweek.js'
 import { mcpState, mcpSummary, platformState } from '../state/services.js'
-import { evaluateHealth } from '../state/health.js'
+import { all, approvalsQuiet, ask, cronQuiet, gatewayQuiet, isPaused, jobResultQuiet, liveQuiet, machineHigh, machineQuiet, mcpQuiet, memoryQuiet, usageQuiet, workersQuiet } from '../state/quiet.js'
+import { evaluateHealth, gatewayProblem } from '../state/health.js'
 import { LOG_FILES, maskSecrets } from '../state/logs.js'
 import { liveView, toolKey } from '../state/live.js'
 import { jobAnswer, webUrl } from '../state/jobanswer.js'
-import { Inbox, Projects } from './cards-more.jsx'
+import { Inbox, Projects, Spare } from './cards-more.jsx'
 import { CronAction, StopChat, StopLane, StopWorker } from './actions.jsx'
 import { launch } from './quick.js'
 import { qk, useActive, useActivity, useApprovals, useCron, useDelegation, useFiles, useHealth, useJobOutput, useLive, useLogs, useMachine, machineHistory, useMcp, useMemory, useRecentSessions, useSpend, useSkills, useSkillsUsage, useRefresh, useStatus, useUsage, useWorkerHistory, useWorkers } from './data.js'
@@ -20,7 +21,7 @@ import { errText } from './host-compat.js'
 import { Icon } from './icon.jsx'
 import { Auto, Bar, Empty, LinkRow, Ltr, Meta, ModelName, More, Near, Q, Spark, StateBox, Tone, Updated, toMs, useCard, useTime, visible } from './parts.jsx'
 import { memHigh, memPct } from '../state/memory.js'
-import { $dlg, R, useDoc, useLocale, useT } from './runtime.js'
+import { $dlg, $sync, R, useDoc, useLocale, useT } from './runtime.js'
 
 const LIM = { s: 1, m: 3, l: 5, xl: 8 }
 const cols = size => (size === 'xl' ? '2' : undefined)
@@ -40,8 +41,8 @@ const windows = rows => (rows || []).flatMap(u => (u.windows || []).filter(w => 
 const risk = u => Math.max(0, ...windows([u]).map(w => w.used_percent)) // highest window of a provider
 const topWindow = rows => windows(rows).reduce((a, w) => (!a || w.used_percent > a.used_percent ? w : a), null)
 
-// High load: any of CPU, memory or disk at or over its own threshold (default 90).
-const machineHigh = (m, o) => m.cpu_percent >= (o.warnCpu ?? WARN.def) || m.memory.percent >= (o.warnMem ?? WARN.def) || m.disk.percent >= (o.warnDisk ?? WARN.def)
+// A card that reads the plugin backend, with that backend off, is never hidden.
+const useOff = () => useValue($sync).backend === 'off'
 
 // ---------- approvals ----------
 // Approve/Reject stay off for a moment after a row appears or changes place, so a click aimed at one row cannot land on another.
@@ -96,7 +97,8 @@ export function Approvals() {
   return {
     meta: q.data?.length ? <span className="ht-count">{n(q.data.length)}</span> : null,
     body: <Q q={q}>{d => <List items={d} limit={Infinity} empty={t('ap.none')} render={(a, i) => <ApprovalRow key={a.kind + a.request_id} a={a} index={i} />} />}</Q>,
-    foot: <Updated q={q} />
+    foot: <Updated q={q} />,
+    quiet: ask(q, approvalsQuiet), at: q.dataUpdatedAt
   }
 }
 
@@ -125,7 +127,6 @@ export function RecentSessions() {
 }
 
 // ---------- cron ----------
-const isPaused = j => isOff(j) && j.state !== 'completed' // Hermes also turns a finished one-time job off: that one shows how it ended
 const cronTone = j => { const st = cronSt(j); return isPaused(j) ? undefined : st === 'ok' ? 'ok' : st ? (isFailed(st) ? 'bad' : 'warn') : undefined }
 // Known statuses are translated; an unknown one gets a generic label and its raw value in the tooltip only.
 // Delivery states (delivery_queued, delivery_failed) happen after the run, so they are a separate chip; the run itself reads OK.
@@ -137,6 +138,11 @@ function CronStatus({ j }) {
     <Tone tone={cronTone(j)} title={!off && st && !CRON_STATUSES.includes(st) ? String(st) : undefined}>{label}</Tone>
     {dlv ? <span className="ht-tag" data-tone={isFailed(j.last_status) ? 'bad' : 'warn'}>{t('cron.st.' + j.last_status)}</span> : null}
   </>
+}
+// In place of "Next run": the time the job should have run.
+function Overdue({ j }) {
+  const t = useT(), { when } = useTime()
+  return <Tone tone="warn">{t('cron.overdue', { t: when(j.next_run_at) })}</Tone>
 }
 const note = j => j.last_error || j.last_fire_error || j.last_delivery_error || (j.last_delivery_unverified ? R.t('cron.unverified') : '') || j.paused_reason || ''
 
@@ -150,7 +156,7 @@ function JobRow({ j }) {
         <Meta>
           {show('schedule') ? <Auto title={scheduleRaw(j)}>{scheduleText(j, locale, t)}</Auto> : null}
           {show('last') ? <span>{j.last_run_at ? t('cron.last', { t: when(j.last_run_at) }) : t('cron.never')}</span> : null}
-          {show('next') && j.next_run_at ? <span>{t('cron.next', { t: when(j.next_run_at) })}</span> : null}
+          {j.overdue ? <Overdue j={j} /> : show('next') && j.next_run_at ? <span>{t('cron.next', { t: when(j.next_run_at) })}</span> : null}
         </Meta>
       </div>
       {size === 'm' ? null : <CronAction j={j} />}
@@ -188,7 +194,7 @@ function Week({ jobs }) {
 }
 
 // Problems first (failed or paused), then the soonest next run; jobs without one go last.
-const cronProblem = j => (isPaused(j) || cronTone(j) === 'bad' || cronTone(j) === 'warn' ? 0 : 1)
+const cronProblem = j => (isPaused(j) || j.overdue || cronTone(j) === 'bad' || cronTone(j) === 'warn' ? 0 : 1)
 const nextAt = j => toMs(j.next_run_at) ?? Infinity
 
 // Hermes' own Scheduled jobs page: through its action when this host has it, else the route.
@@ -204,7 +210,9 @@ export function Cron() {
   const pick = jobs => jobs
     .filter(j => (only ? pins.includes(j.job_id) : !doc.prefs.hideInternal || !isInternalJob(j) || pins.includes(j.job_id)))
     .sort((a, b) => rank(a) - rank(b) || cronProblem(a) - cronProblem(b) || nextAt(a) - nextAt(b))
+  const unpinned = only && q.data?.length > 0 && !pick([...q.data]).length // the card asks for pins: setting up
   return {
+    quiet: unpinned ? false : ask(q, list => cronQuiet(pick([...list]))), at: q.dataUpdatedAt,
     meta: link,
     body: <Q q={q}>{list => {
       const jobs = pick([...list])
@@ -217,10 +225,10 @@ export function Cron() {
           <tbody>{jobs.slice(0, LIM.xl).map(j => (
             <tr key={j.job_id}>
               <th scope="row"><Auto>{j.name || j.job_id}</Auto></th>
-              <td><span className="ht-lb">{t('f.status')}</span><span className="ht-rw-st"><CronStatus j={j} /></span></td>
+              <td><span className="ht-lb">{t('f.status')}</span><span className="ht-rw-st"><CronStatus j={j} />{j.overdue && !show('next') ? <Overdue j={j} /> : null}</span></td>
               {show('schedule') ? <td><span className="ht-lb">{t('f.schedule')}</span><Auto title={scheduleRaw(j)}>{scheduleText(j, locale, t)}</Auto></td> : null}
               {show('last') ? <td className="ht-nw"><span className="ht-lb">{t('f.last')}</span>{j.last_run_at ? when(j.last_run_at) : t('cron.never')}</td> : null}
-              {show('next') ? <td className="ht-nw"><span className="ht-lb">{t('f.next')}</span>{when(j.next_run_at)}</td> : null}
+              {show('next') ? <td className="ht-nw"><span className="ht-lb">{t('f.next')}</span>{j.overdue ? <Overdue j={j} /> : when(j.next_run_at)}</td> : null}
               {show('note') ? <td data-empty={note(j) ? undefined : ''}><span className="ht-lb">{t('f.note')}</span><span className="ht-clamp ht-dt-n" title={note(j)}><Auto>{note(j)}</Auto></span></td> : null}
               <td><CronAction j={j} /></td>
             </tr>))}</tbody>
@@ -263,19 +271,21 @@ export function JobResult() {
   const t = useT(), { ago, when } = useTime(), { card, side } = useCard(), id = card.options.job, cron = useCron()
   const job = (cron.data || []).find(j => j.job_id === id)
   const q = useJobOutput(cron.isSuccess && !job ? null : id) // a deleted job is not polled
-  const base = { title: job?.name || undefined, foot: null }
+  const off = useOff()
+  const base = { title: job?.name || undefined, foot: null, quiet: false } // no job chosen, or it is gone: setting up
   if (!id) return { ...base, meta: null, body: <StateBox icon="pinned" title={t('jr.pick')} desc={t('jr.pickD')} action={side ? null : <Button size="sm" variant="outline" onClick={() => $dlg.set({ kind: 'options', id: card.id })}>{t('jr.choose')}</Button>} /> }
   if (cron.isSuccess && !job) return { ...base, meta: null, body: <Empty text={t('jr.gone')} /> }
   const at = q.data?.latest && (q.data.latest.mtime || q.data.latest.at) // mtime is exact; the file name is in Hermes' timezone, not the browser's
   const ans = q.data?.latest ? jobAnswer(q.data.latest.text, q.data.latest.truncated) : ''
   return {
     ...base,
+    quiet: all(ask(cron), ask(q, d => !job || jobResultQuiet(job, d, ans), off)), at: q.dataUpdatedAt,
     meta: job ? <CronStatus j={job} /> : null,
     body: <div className="ht-jr" data-jr={card.id}>{job?.prompt_preview?.trim() ? <p className="ht-jr-d" dir="auto" title={job.prompt_preview}>{job.prompt_preview}</p> : null}<Q q={q} backend>{d => {
       if (!d.runs || !d.latest) return <Empty text={t('jr.none')} />
       return ans ? <JobText text={ans} truncated={d.latest.truncated} /> : d.latest.truncated ? <p className="ht-state-d">{t('jr.truncated')}</p> : <Empty text={t('jr.silent')} />
     }}</Q></div>,
-    foot: <Updated q={q} extra={<>{at ? <span>{t('jr.ranAt', { time: ago(at) })}</span> : null}{ans ? <Button size="sm" variant="ghost" aria-label={t('jr.chatL', { job: job?.name || id })} onClick={() => void launch({ prompt: `${job?.name || id} · ${when(at)}\n\n${ans}` })}>{t('jr.chat')}</Button> : null}<Button size="sm" variant="ghost" onClick={openCron}>{t('jr.open')}</Button></>} />
+    foot: <Updated q={q} also={cron} extra={<>{at ? <span>{t('jr.ranAt', { time: ago(at) })}</span> : null}{ans ? <Button size="sm" variant="ghost" aria-label={t('jr.chatL', { job: job?.name || id })} onClick={() => void launch({ prompt: `${job?.name || id} · ${when(at)}\n\n${ans}` })}>{t('jr.chat')}</Button> : null}<Button size="sm" variant="ghost" onClick={openCron}>{t('jr.open')}</Button></>} />
   }
 }
 
@@ -314,6 +324,7 @@ export function Usage() {
   const top = topWindow(rows)
   return {
     meta: top ? <Near value={top.used_percent} warn={card.options.warn} /> : null,
+    quiet: ask(q, () => usageQuiet(rows, card.options.warn, size === 'm')), at: q.dataUpdatedAt,
     body: <Q q={q} wait={t('u.loading')}>{() => rows.length ? <ul className="ht-rows" data-cols={cols(size)}>{rows.map(u => <Provider key={u.slug + (u.n || '')} u={u} compact={size === 'm'} warn={card.options.warn} />)}</ul> : <Empty text={t('u.none')} />}</Q>,
     foot: <Updated q={q} k={rows.some(u => u.cached) ? 'u.cached' : undefined} />
   }
@@ -342,11 +353,12 @@ function McpChips({ servers }) {
 export function Services() {
   const t = useT(), q = useStatus(), mcp = useMcp()
   return {
+    quiet: all(ask(q, gatewayQuiet), mcp.error ? true : ask(mcp, mcpQuiet)), at: q.dataUpdatedAt, // a failed MCP read draws nothing on this card
     body: <Q q={q}>{s => {
-      const plats = Object.entries(s.gateway_platforms || {})
+      const plats = Object.entries(s.gateway_platforms || {}), gw = gatewayProblem(s)
       return (
         <dl>
-          <div className="ht-kv-r"><dt>{t('svc.gateway')}</dt><dd><Tone tone={s.gateway_running ? 'ok' : 'bad'}>{s.gateway_running ? t('svc.running') : t('svc.stopped')}</Tone></dd></div>
+          <div className="ht-kv-r"><dt>{t('svc.gateway')}</dt><dd><Tone tone={gw === 'down' ? 'bad' : gw ? 'warn' : 'ok'}>{t(gw === 'down' ? 'svc.stopped' : gw ? 'hl.gateway.stale' : 'svc.running')}</Tone></dd></div>
           {plats.length ? <div className="ht-kv-r"><dt>{t('svc.platforms')}</dt><dd className="ht-chips">{plats.map(([k, v]) => { const st = platformState(v); return <Tone key={k} tone={{ connected: 'ok', attention: 'bad', paused: 'warn', pending: 'warn' }[st]} title={typeof v?.error_message === 'string' && v.error_message ? v.error_message : t('svc.' + st)}><Auto>{platformName(k, v)}</Auto>{st === 'connected' ? <span className="ht-vh"> {t('svc.connected')}</span> : <span className="ht-sec"> · {t('svc.' + st)}</span>}</Tone> })}</dd></div> : null}
           {mcp.isSuccess && mcp.data.length ? <div className="ht-kv-r"><dt>{t('svc.mcp')}</dt><McpChips servers={mcp.data} /></div> : null}
           {s.version ? <div className="ht-kv-r"><dt>{t('svc.version')}</dt><dd><Ltr className="ht-mono">{s.version}</Ltr></dd></div> : null}
@@ -359,11 +371,12 @@ export function Services() {
 
 export function Machine() {
   const t = useT(), { p, dur, locale } = useTime(), { show, card } = useCard(), q = useMachine(), manual = useRefresh() === false
-  const o = card.options, m = q.data, h = machineHistory()
+  const o = card.options, m = q.data, h = machineHistory(), off = useOff()
   // One line per tile once there are 3 samples; manual refresh gives one sample per click, so no line there.
   const spark = (buf, warn) => (!manual && buf.length >= 3 ? <Spark values={buf.map(s => s[1])} warn={warn} title={t('m.hist', { n: dur(buf.at(-1)[0] - buf[0][0]) })} /> : null)
   const tile = (k, label, v, bar, warn, of, ofKey = 'm.of', base, line) => (show(k) ? <div className="ht-tile" key={k}><span className="ht-tile-l">{label}</span><span className="ht-tile-v">{v}</span>{of?.total ? <span className="ht-tile-s">{t(ofKey, { a: bytesText(locale, of.used, base), b: bytesText(locale, of.total, base) })}</span> : null}{bar != null ? <Bar value={bar} warn={warn} label={label} /> : null}{line}</div> : null)
   return {
+    quiet: ask(q, d => machineQuiet(d, o), off), at: q.dataUpdatedAt,
     meta: m && m.memory && machineHigh(m, o) ? <Near value={100} k="m.high" /> : null,
     body: <Q q={q} backend>{m => <div className="ht-tiles" title={m.hostname ? t('m.host', { host: m.hostname }) : undefined}>
       {tile('cpu', t('m.cpu'), `${p(m.cpu_percent)}%`, m.cpu_percent, o.warnCpu, undefined, undefined, undefined, spark(h.cpu, o.warnCpu))}
@@ -379,16 +392,19 @@ export function Machine() {
 // One light for the whole page: the chip is the level, the rows are what to fix, worst first. Reasons are fixed phrases (no error text).
 const HEALTH_GO = { cron: () => nav('nav.cron', '/cron'), messaging: () => nav('nav.messaging', '/messaging'), capabilities: () => nav('nav.capabilities', '/capabilities') }
 const HEALTH_TONE = { ok: 'ok', warn: 'warn', bad: 'bad' }
+const HEALTH_READ = { status: 'svc.gateway', cron: 'card.cron', mcp: 'svc.mcp', usage: 'card.usage' }
 
 export function Health() {
   const t = useT(), { size } = useCard(), q = useHealth()
-  const h = q.data ? evaluateHealth(q.data) : null
+  const reads = [useStatus(), useCron(), useMcp(), useUsage()] // the same four queries, each with its own error and loading
+  const h = q.data ? evaluateHealth({ ...q.data, failed: ['status', 'cron', 'mcp', 'usage'].filter((_, i) => reads[i].error) }) : null
   const nm = i => i.name || t(i.kind === 'gateway' ? 'svc.gateway' : 'm.disk')
   return {
+    quiet: h?.items.length ? false : all(...reads.map(x => ask(x))), at: q.dataUpdatedAt, // no items and every read answered = level ok, nothing unchecked
     meta: h ? <Tone tone={HEALTH_TONE[h.level]}>{t('hl.' + h.level)}</Tone> : null,
     body: <Q q={q}>{() => <>
       {size === 's'
-        ? <p className="ht-sec">{h.items.length ? t('hl.count', { n: h.items.length }) : t('hl.none')}</p>
+        ? <p className="ht-empty">{h.items.length ? t('hl.count', { n: h.items.length }) : t('hl.none')}</p>
         : <List items={h.items} empty={t('hl.none')} render={i => (
           <li className="ht-row" key={`${i.kind}-${i.name}-${i.detail}`} style={{ gridTemplateColumns: 'minmax(0,1fr)' }}>
             <div className="ht-rw">
@@ -398,7 +414,7 @@ export function Health() {
             </div>
           </li>
         )} />}
-      {h.unchecked.length ? <p className="ht-sec">{t('hl.unchecked', { what: h.unchecked.map(k => t(k === 'status' ? 'svc.gateway' : 'card.cron')).join(', ') })}</p> : null}
+      {h.unchecked.length ? <p className="ht-empty">{t('hl.unchecked', { what: h.unchecked.map(k => t(HEALTH_READ[k])).join(', ') })}</p> : null}
     </>}</Q>,
     foot: <Updated q={q} />
   }
@@ -408,8 +424,9 @@ export function Health() {
 const MEM_FILES = [['memory', 'mem.agent'], ['user', 'mem.user']]
 
 export function Memory() {
-  const t = useT(), { ago, n } = useTime(), { size } = useCard(), q = useMemory()
+  const t = useT(), { ago, n } = useTime(), { size } = useCard(), q = useMemory(), off = useOff()
   return {
+    quiet: ask(q, memoryQuiet, off), at: q.dataUpdatedAt,
     meta: q.data?.files ? <Near value={memHigh(q.data.files)} /> : null,
     body: <Q q={q} backend>{d => <>
       <div className="ht-tiles">{MEM_FILES.map(([k, key]) => {
@@ -454,12 +471,13 @@ export function RecentFiles() {
 
 export function Workers() {
   const t = useT(), { ago, dur, n } = useTime(), { show, range, size } = useCard()
-  const now = useDelegation(), hist = useWorkers(range)
+  const now = useDelegation(), hist = useWorkers(range), off = useOff()
   const active = now.data?.active || []
   // A running task is not history yet. delegation.status and the sessions table share no id, so also match the parent chat + start time (real data: < 1 s apart).
   const isRunning = h => !h.ended_at && active.some(a => [a.id, a.delegation_id, a.session_id, a.subagent_id].includes(h.id) || (a.owner_agent_session_id && a.owner_agent_session_id === h.parent_session_id && Math.abs(a.started_at - h.started_at) < 5))
   const status = w => (w.ended_at ? (isFailed(w.end_reason) ? <Tone tone="bad">{t('wk.failed')}</Tone> : <Tone tone="ok">{t('wk.done')}</Tone>) : <Tone tone="accent">{t('wk.running')}</Tone>)
   return {
+    quiet: all(ask(now, workersQuiet), ask(hist, undefined, off)), at: hist.dataUpdatedAt,
     meta: active.length ? <span className="ht-count">{n(active.length)}</span> : null,
     body: <>
       {active.length ? <><h3 className="ht-sub-t">{t('wk.now')}</h3><ul className="ht-rows">{active.slice(0, LIM[size]).map((w, i) => (
@@ -474,7 +492,7 @@ export function Workers() {
           </div>
         </LinkRow>)} />}</Q>
     </>,
-    foot: <Updated q={hist} />
+    foot: <Updated q={hist} also={now} />
   }
 }
 
@@ -612,7 +630,7 @@ const stepLabel = (t, name) => { const k = toolKey(name); return k ? t('lv.t.' +
 function Lane({ lane, sec }) {
   const t = useT(), { dur } = useTime(), run = lane.state === 'running', live = run || lane.state === 'waiting', w = lane.kind === 'worker', now = lane.now, u = run ? lane.usual : null
   const name = lane.title || (w ? '' : t('ses.untitled')), bad = lane.blocks.filter(b => !b.ok).length
-  const status = run ? (lane.late ? t('lv.late') : now ? stepLabel(t, now.tool) : t('lv.thinking')) : lane.state === 'waiting' ? t('lv.waiting') : lane.state === 'done' || lane.state === 'failed' ? t(lane.state === 'done' ? 'wk.done' : 'wk.failed') : null
+  const status = run ? (lane.waits ? t('lv.you') : lane.late ? t('lv.late') : now ? stepLabel(t, now.tool) : t('lv.thinking')) : lane.state === 'waiting' ? t('lv.waiting') : lane.state === 'done' || lane.state === 'failed' ? t(lane.state === 'done' ? 'wk.done' : 'wk.failed') : null
   const secs = (live ? sec.t1 : lane.end) - lane.start, pct = u && !lane.late ? Math.min(100, (sec.t1 - lane.start) / u.hi * 100) : 100
   const tip = t('lv.stripL', { ok: lane.blocks.length - bad, failed: bad }) + (u ? `. ${t('lv.usual', { a: dur(u.lo), b: dur(u.hi), n: u.n })}` : '')
   const info = [w ? `${t('lv.worker', { n: lane.index + 1 })} · ${lane.model || '—'}` : '', Number.isFinite(lane.steps) ? t('lv.steps', { n: lane.steps }) : ''].filter(Boolean).join(' · ')
@@ -620,7 +638,7 @@ function Lane({ lane, sec }) {
     <span className="ht-lv-who">
       <Tone tone={LV_TONE[lane.state]} />
       <span className="ht-lv-n">
-        <span className="ht-lv-t" title={info ? `${name}\n${info}` : name}><Auto>{name}</Auto></span>
+        <span className="ht-lv-t" dir="auto" title={info ? `${name}\n${info}` : name}>{name}</span>
         {status ? <span className="ht-lv-m" title={w && now?.text ? `${now.tool} · ${maskSecrets(now.text)}` : undefined}>{status}</span> : null}
       </span>
     </span>
@@ -636,8 +654,9 @@ const Section = ({ s }) => <div className="ht-lv-s"><ul className="ht-lv-l">{[s.
 
 export function Live() {
   const t = useT(), { n } = useTime(), { size } = useCard(), q = useLive(), act = useActive(), hist = useWorkerHistory().data?.workers
-  const v = q.data?.available ? liveView(q.data, act.data, hist) : null
+  const v = q.data?.available ? liveView(q.data, act.data, hist) : null, off = useOff()
   return {
+    quiet: all(ask(q, d => liveQuiet(d, act.data), off), ask(act)), at: q.dataUpdatedAt,
     meta: v?.running ? <span className="ht-count">{n(v.running)}</span> : null,
     body: <Q q={q} backend>{d => {
       const w = v || liveView(d, act.data, hist)
@@ -647,11 +666,11 @@ export function Live() {
         {w.last ? <><Empty text={t('lv.none')} /><h3 className="ht-sub-t">{t('lv.last')}</h3><Section s={w.last} /></> : null}
       </div>
     }}</Q>,
-    foot: <Updated q={q} />
+    foot: <Updated q={q} also={act} />
   }
 }
 
 export const settingsHref = page => pluginSettingsHref('ultimate-dashboard', page)
 
-export const BODIES = { approvals: Approvals, 'recent-sessions': RecentSessions, cron: Cron, usage: Usage, 'recent-files': RecentFiles, services: Services, machine: Machine, workers: Workers, 'job-result': JobResult, health: Health, logs: Logs, memory: Memory, skills: Skills, spend: Spend, activity: Activity, live: Live, inbox: Inbox, projects: Projects }
-export { List } // for cards-more.jsx
+export const BODIES = { approvals: Approvals, 'recent-sessions': RecentSessions, cron: Cron, usage: Usage, spare: Spare, 'recent-files': RecentFiles, services: Services, machine: Machine, workers: Workers, 'job-result': JobResult, health: Health, logs: Logs, memory: Memory, skills: Skills, spend: Spend, activity: Activity, live: Live, inbox: Inbox, projects: Projects }
+export { List, trUsage } // for cards-more.jsx

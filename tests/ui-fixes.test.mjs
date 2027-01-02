@@ -10,6 +10,32 @@ import { fill } from '../src/state/format.js'
 const ui = f => fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/ui', f), 'utf8')
 const [page, cards, parts, css, settings] = ['page.jsx', 'cards.jsx', 'parts.jsx', 'css.js', 'settings.jsx'].map(ui)
 
+test('Arabic: pixel icons that Hermes mirrors are not flipped back', () => {
+  assert.match(css, /^\.ht-flip \{ scale: none !important; \}$/m)
+  assert.match(css, /^\[dir='rtl'\] \.ht-flip \{ transform: scaleX\(-1\); \}$/m)
+})
+
+test('Arabic: a cut title keeps its start: dir=auto and match-parent on the element with the ellipsis', () => {
+  assert.match(cards, /<span className="ht-lv-t" dir="auto"[^>]*>\{name\}<\/span>/)
+  assert.match(page, /<span className="ht-ql-l" dir="auto">\{label\(sc\)\}<\/span>/)
+  assert.equal((settings.match(/<span className="ht-sc-l" dir="auto">/g) || []).length, 2)
+  assert.match(settings, /<span className="ht-sc-l" dir=\{x\.builtIn \? undefined : 'auto'\}>/) // a built-in name follows the interface
+  assert.match(css, /:is\(\.ht-lv-t, \.ht-ql-l, \.ht-sc-l\) \{ text-align: -webkit-match-parent; text-align: match-parent; \}/)
+})
+
+test('"Show" and "Hide" in the quiet line are underlined; a Spare quota warning is one run of text after its dot', () => {
+  assert.match(css, /\.ht-qt \.ht-link \{ text-decoration: underline/)
+  assert.match(ui('cards-more.jsx'), /<Tone tone="warn"><span><Auto>.*<\/span><\/Tone>/)
+})
+
+test('last check: one item on the spare weekly line, padded Health text, "…" after a cut prompt, empty Arabic fields start right', () => {
+  assert.match(ui('cards-more.jsx'), /<p className="ht-us-l ht-us-v"><span><span><Auto>\{trUsage\(t, w\.label\)\}<\/Auto> · \{figures\(w\)\}<\/span><\/span><\/p>/)
+  assert.match(cards, /<p className="ht-empty">\{h\.items\.length \? t\('hl\.count'/)
+  assert.match(cards, /<p className="ht-empty">\{t\('hl\.unchecked'/)
+  assert.match(settings, /draft\.length > 120 \? draft\.slice\(0, 120\) \+ '…' : draft/)
+  assert.match(css, /\[dir='rtl'\] :is\(\.ht-dlg, \.ht-set\) input\[dir='auto'\]:placeholder-shown \{ direction: rtl; \}/)
+})
+
 test('view tab keys are ignored unless they come from a tab (⋯ menu bubbles through the tablist)', () => {
   assert.match(page, /const onKey = e => \{\s*if \(e\.target\.getAttribute\('role'\) !== 'tab'\) return/)
 })

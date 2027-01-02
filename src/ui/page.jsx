@@ -10,16 +10,22 @@ import { atCap, baseId, CARDS, getCard, hasOption, RANGES } from '../state/cards
 import { anyFailed, comboLabel, greetingKey, holdFor, IS_MAC, isInternalJob, shortcutLabel, WARN } from '../state/format.js'
 import { stripMode } from '../state/store.js'
 import { BODIES, settingsHref } from './cards.jsx'
-import { useCron, useModels, useSkills } from './data.js'
+import { USAGE_MS, useCron, useModels, useSkills } from './data.js'
 import { pageKeysOff, useHasPanel } from './host-compat.js'
 import { Icon } from './icon.jsx'
-import { Auto, CardCtx, Confirm, ModelName, SaveInput, useReturnFocus } from './parts.jsx'
+import { Auto, CardCtx, Confirm, ModelName, SaveInput, useReturnFocus, useTime } from './parts.jsx'
 import { launch } from './quick.js'
-import { $dlg, $editing, $sync, ID, isRtl, menuDir, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
+import { $at, $dlg, $editing, $sync, backendText, ID, isRtl, menuDir, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
 
 const $announce = atom(null) // { key, vars }: translated at render, so a locale change re-translates it
 const $grab = atom(null) // { id, from } while a card is held with the keyboard
+// Cards set to "Only when needed": what each one last said (id -> { answer: true | false | 'wait', at: when that data was read }), and whether "Show" is on. The page and the side panel keep their own.
+const quietState = () => ({ $said: atom({}), $shown: atom(false) })
+const QUIET_PAGE = quietState(), QUIET_SIDE = quietState()
 $editing.listen(on => { if (!on) { $grab.set(null); $dlg.set(null) } })
+$at.listen(() => { $grab.set(null); $announce.set(null) }) // both name a card of the place before
+// A page of the plugin is mounted anew for another place: its open dialogs and half-typed fields go with it.
+export const Placed = ({ page: Page, ...props }) => <Page key={useValue($at)} {...props} />
 let sayOff = null
 // Screen-reader line for keyboard moves: re-announced on each call, cleared after 3 s so it never goes stale.
 const say = (key, vars) => {
@@ -31,6 +37,17 @@ const say = (key, vars) => {
 // to the one edit session and open every dialog twice. Its element ids get their own prefix for the same reason.
 const Side = createContext(false)
 const usePre = () => (useContext(Side) ? 'htp' : 'ht')
+const useQuiet = () => (useContext(Side) ? QUIET_SIDE : QUIET_PAGE)
+function useReport(id, answer, at) {
+  const { $said } = useQuiet()
+  useEffect(() => {
+    if (answer === undefined) return
+    $said.set({ ...$said.get(), [id]: { answer, at } })
+    return () => { const { [id]: gone, ...others } = $said.get(); $said.set(others) }
+  }, [id, answer, at])
+}
+// A card that crashed shows its error: it counts as drawn.
+function Crashed({ id, children }) { useReport(id, false); return children }
 export const viewName = (v, t) => v.name || (v.nameKey ? t(v.nameKey) : '')
 const cardTitle = (c, t, r) => c.options?.title || r?.title || t('card.' + baseId(c.id))
 
@@ -86,11 +103,12 @@ function Header() {
 
 // ---------- quick launch ----------
 function QuickLaunch() {
-  const t = useT(), doc = useDoc(), skills = useSkills(), pre = usePre()
+  const t = useT(), doc = useDoc(), skills = useSkills(), pre = usePre(), asked = useValue($sync).backend !== 'unknown'
   const [extra, setExtra] = useState('')
   const go = async sc => { const r = await launch(sc, extra); if (r?.ok && extra) setExtra('') }
-  useEffect(() => { if (!doc.shortcutsSeeded && skills.data?.length) R.store.seedShortcuts(skills.data) }, [doc.shortcutsSeeded, skills.data])
-  const list = doc.shortcuts, mode = stripMode(list.length)
+  // Not before this place's backend has answered: the first shortcuts would be saved over the ones it holds.
+  useEffect(() => { if (asked && !doc.shortcutsSeeded && skills.data?.length) R.store.seedShortcuts(skills.data) }, [asked, doc.shortcutsSeeded, skills.data])
+  const list = doc.shortcuts.filter(sc => !sc.parked), mode = stripMode(list.length) // big tasks belong to the Spare quota card
   const shown = mode === 'more' ? list.slice(0, 7) : list, rest = mode === 'more' ? list.slice(7) : []
   const label = shortcutLabel
   const model = sc => sc.model || doc.prefs.defaultModel?.model // "Hermes default" is the silent default, so it is not printed
@@ -104,7 +122,7 @@ function QuickLaunch() {
           {shown.map(sc => (
             <button key={sc.id} type="button" className="ht-ql-b" onClick={() => go(sc)} aria-label={t(sc.target === 'current' ? 'ql.launchCurrentL' : 'ql.launchL', { skill: label(sc) })}>
               <span className="ht-ql-ic" aria-hidden="true"><Icon name="sparkle" /></span>
-              <span className="ht-ql-x"><span className="ht-ql-l"><bdi dir="auto">{label(sc)}</bdi></span><span className="ht-ql-s">{[
+              <span className="ht-ql-x"><span className="ht-ql-l" dir="auto">{label(sc)}</span><span className="ht-ql-s">{[
                 sc.skill ? <bdi key="d" dir="auto">{desc[sc.skill] || `/${sc.skill}`}</bdi> : <span key="d">{t('ql.freeText')}</span>,
                 sc.target === 'current' ? <span key="t">{t('s.targetCurrent')}</span> : null,
                 sc.key ? <bdi key="k" dir="ltr">{comboLabel(sc.key, IS_MAC)}</bdi> : null
@@ -334,8 +352,30 @@ function CardInner({ c }) {
   const t = useT(), side = useContext(Side), editing = useValue($editing) && !side, grab = useValue($grab), pre = usePre()
   const def = getCard(c.id), r = BODIES[baseId(c.id)]()
   const title = cardTitle(c, t, r), hid = `${pre}-c-${c.id}`
+  // Quiet mode. The card stays mounted while hidden, so its queries go on and it comes back by itself.
+  const only = !!c.options.quiet, view = useDoc().activeView, shown = useValue(useQuiet().$shown)
+  const box = useRef(null), [held, setHeld] = useState(false), last = useRef({})
+  if (last.current.view !== view) last.current = { view, said: 'wait' }
+  if (r.quiet !== 'wait') Object.assign(last.current, { said: r.quiet, at: r.at }) // a query that starts over keeps the last answer, and its age
+  const answer = held && !shown ? false : last.current.said
+  useReport(c.id, only ? answer : undefined, last.current.at)
+  // The element that had focus can vanish (the last approval row goes): the card takes the focus, so it stays until the user leaves.
+  useEffect(() => { if (held && document.activeElement === document.body) box.current?.focus() })
+  const focus = only ? {
+    ref: box, tabIndex: -1,
+    onFocus: e => { if (e.target.matches?.(':focus-visible')) setHeld(true) },
+    onBlur: e => {
+      const el = e.currentTarget, from = e.target
+      if (el.contains(e.relatedTarget)) return
+      R.ctx.setTimeout(() => {
+        if (el.contains(document.activeElement)) return
+        if (from.isConnected && !from.disabled) setHeld(false); else el.focus() // a removed or disabled button is not the user leaving
+      }, 0)
+    }
+  } : null
+  if (only && !editing && !shown && answer !== false) return null
   return (
-    <section className="ht-card" data-card-id={c.id} data-size={c.size} data-density={c.options.density || undefined} data-grabbed={grab?.id === c.id ? 'true' : undefined} aria-labelledby={hid}>
+    <section {...focus} className="ht-card" data-card-id={c.id} data-size={c.size} data-density={c.options.density || undefined} data-grabbed={grab?.id === c.id ? 'true' : undefined} aria-labelledby={hid}>
       <div className="ht-card-h">
         {editing ? <>
           <button type="button" className="ht-grip" data-grip={c.id} aria-label={t('edit.grip', { card: title })} aria-pressed={grab?.id === c.id}
@@ -344,6 +384,7 @@ function CardInner({ c }) {
         </> : null}
         <Icon name={def.icon} className="ht-hi" />
         <h2 className="ht-card-t" id={hid}><bdi dir="auto">{title}</bdi></h2>
+        {editing && only ? <span className="ht-tag" title={t('quiet.' + baseId(c.id))}>{t('qt.tag')}</span> : null}
         {r.meta ? <div className="ht-card-r">{r.meta}</div> : null}
       </div>
       <div className="ht-card-b">{r.body}</div>
@@ -359,7 +400,7 @@ function CardFrame({ c }) {
   const value = useMemo(() => ({ card: c, size: c.size, range, side, show: f => !c.options.fields || c.options.fields.includes(f) }), [c, c.size, c.options, range, side])
   return (
     <CardCtx.Provider value={value}>
-      <Boundary fallback={(err, retry) => <section className="ht-card" data-size={c.size} data-card-id={c.id}><div className="ht-state" data-kind="error"><p className="ht-state-t">{cardTitle(c, t)}</p><p className="ht-state-d">{String(err?.message || err).slice(0, 160)}</p><Button size="sm" variant="outline" onClick={retry}>{t('act.retry')}</Button>{!side && R.store.isEditing() ? <Button size="sm" variant="ghost" onClick={() => R.store.removeCard(c.id)}>{t('edit.remove')}</Button> : null}</div></section>}>
+      <Boundary fallback={(err, retry) => <Crashed id={c.id}><section className="ht-card" data-size={c.size} data-card-id={c.id}><div className="ht-state" data-kind="error"><p className="ht-state-t">{cardTitle(c, t)}</p><p className="ht-state-d">{String(err?.message || err).slice(0, 160)}</p><Button size="sm" variant="outline" onClick={retry}>{t('act.retry')}</Button>{!side && R.store.isEditing() ? <Button size="sm" variant="ghost" onClick={() => R.store.removeCard(c.id)}>{t('edit.remove')}</Button> : null}</div></section></Crashed>}>
         <CardInner c={c} />
       </Boundary>
     </CardCtx.Provider>
@@ -461,6 +502,14 @@ function JobOffer() {
   )
 }
 
+// A yes/no card option as two named choices (`choices`: off first, each [id, label]); off is not stored.
+function OnOff({ c, k, id, label, choices, help }) {
+  const [[off], [on]] = choices
+  return <div className="ht-fld"><span className="ht-fld-l" id={id}>{label}</span>
+    <div role="group" aria-labelledby={id}><SegmentedControl options={choices.map(([v, text]) => ({ id: v, label: text }))} value={c.options[k] ? on : off} onChange={v => R.store.setOptions(c.id, { [k]: v === on ? true : null })} /></div><span>{help}</span>
+  </div>
+}
+
 function CardOptions() {
   const t = useT(), dlg = useValue($dlg), cron = useCron()
   useDoc() // re-render when the doc changes
@@ -487,9 +536,8 @@ function CardOptions() {
           {hasOption(c.id, 'job') ? <label className="ht-fld"><span className="ht-fld-l">{t('opt.job')}</span><JobSelect jobs={cron.data || []} value={c.options.job} onChange={job => R.store.setOptions(c.id, { job })} label={t('opt.job')} data-opt="job" /></label> : null}
           {hasOption(c.id, 'providers') ? <ProviderPick c={c} /> : null}
           {def.options.filter(o => o.type === 'pct').map(o => <WarnField key={o.key} c={c} k={o.key} />)}
-          {hasOption(c.id, 'pinnedOnly') ? <div className="ht-fld"><span className="ht-fld-l" id="ht-o-show">{t('opt.show')}</span>
-            <div role="group" aria-labelledby="ht-o-show"><SegmentedControl options={[{ id: 'all', label: t('opt.allJobs') }, { id: 'pinned', label: t('opt.onlyPinned') }]} value={c.options.pinnedOnly ? 'pinned' : 'all'} onChange={v => R.store.setOptions(c.id, { pinnedOnly: v === 'pinned' ? true : null })} /></div><span>{t('opt.pinnedD')}</span>
-          </div> : null}
+          {hasOption(c.id, 'pinnedOnly') ? <OnOff c={c} k="pinnedOnly" id="ht-o-show" label={t('opt.show')} choices={[['all', t('opt.allJobs')], ['pinned', t('opt.onlyPinned')]]} help={t('opt.pinnedD')} /> : null}
+          {hasOption(c.id, 'quiet') ? <OnOff c={c} k="quiet" id="ht-o-quiet" label={t('opt.quiet')} choices={[['always', t('opt.quietAlways')], ['only', t('opt.quietOnly')]]} help={t('quiet.' + baseId(c.id))} /> : null}
           {hasOption(c.id, 'range') ? <div className="ht-fld"><span className="ht-fld-l" id="ht-o-range">{t('opt.range')}</span>
             <div role="group" aria-labelledby="ht-o-range"><SegmentedControl options={[{ id: 'follow', label: t('range.follow') }, ...RANGES.map(r => ({ id: r, label: t('range.' + r) }))]} value={c.options.range || 'follow'} onChange={v => R.store.setOptions(c.id, { range: v === 'follow' ? null : v })} /></div>
           </div> : null}
@@ -501,11 +549,30 @@ function CardOptions() {
   )
 }
 
+// Under the grid, about the cards set to "Only when needed". Plain text, not a live region.
+function QuietLine({ cards }) {
+  const t = useT(), { ago } = useTime(), { $said, $shown } = useQuiet(), said = useValue($said), shown = useValue($shown)
+  const answers = cards.map(c => (c.options.quiet ? said[c.id]?.answer ?? 'wait' : false))
+  const n = answers.filter(a => a === true).length
+  const bare = !shown && answers.length > 0 && !answers.includes(false), waiting = bare && answers.includes('wait')
+  if (!n && !waiting) return null
+  // "All clear" must not rest on old data: it carries the age of the oldest reading behind it, and past twice the slowest read says only that
+  // (at once that read, the heading would flip each time plan usage is read again).
+  const clear = bare && !waiting, at = clear ? Math.min(...cards.map(c => said[c.id].at)) : 0, stale = clear && Date.now() - at > 2 * USAGE_MS
+  return (
+    <div className="ht-qt">
+      {waiting ? <p>{t('qt.wait')}</p> : clear ? <h2>{stale ? t('st.stale', { t: ago(at) }) : t('qt.clear')}</h2> : null}
+      {n ? <p><span>{t('qt.n', { n })}</span> <button type="button" className="ht-link" onClick={() => $shown.set(!shown)}>{t(shown ? 'qt.hide' : 'qt.show')}</button></p> : null}
+      {clear && !stale ? <p>{t('st.updated', { t: ago(at) })}</p> : null}
+    </div>
+  )
+}
+
 // The dashboard as a tab in the panel beside the chat (redesigned shell, see useHasPanel). Calling it again brings the open tab to the front.
 let closeSide = null
 function openPanel() {
   const p = R.store.get().prefs
-  closeSide = host.openWorkspace(ID, { surface: 'tool-panel', title: p.navLabel || R.t('nav'), tabLead: () => <Icon name={p.navIcon} />, render: () => <DashboardPage side />, onClose: () => { closeSide = null } })
+  closeSide = host.openWorkspace(ID, { surface: 'tool-panel', title: p.navLabel || R.t('nav'), tabLead: () => <Icon name={p.navIcon} />, render: () => <Placed page={DashboardPage} side />, onClose: () => { closeSide = null } })
   // The panel belongs to a chat: on any other page Hermes keeps it mounted but off screen, so bring the chat back.
   const sid = host.state.focusedStoredSessionId.get(), at = location.hash.split('?')[0]
   if (!sid) { if (at && at !== '#/') host.navigate('/') } else if (at !== `#/${encodeURIComponent(sid)}`) host.openSession(sid)?.catch?.(() => {})
@@ -528,13 +595,15 @@ export function DashboardPage({ side = false }) {
     if (a && a !== document.body && !a.closest(editing ? '[data-edit-btn]' : '.ht-editbar')) return
     R.ctx.setTimeout(() => document.querySelector(editing ? '.ht-editbar button' : '.ht-hero [data-edit-btn]')?.focus(), 0)
   }, [editing])
+  // "Show" holds until the view changes or the page is left.
+  useEffect(() => () => (side ? QUIET_SIDE : QUIET_PAGE).$shown.set(false), [doc?.activeView])
   if (!doc) return null
   const view = doc.views.find(v => v.id === doc.activeView) || doc.views[0], pre = side ? 'htp' : 'ht'
   return <Side.Provider value={side}>
     <div className={`ht${editing ? ' ht-editing' : ''}`} {...{ [side ? 'data-ht-panel' : 'data-ht-root']: '' }}>
       <div className="ht-in">
         <Header />
-        {sync.backend === 'off' ? <p className="ht-banner" role="status"><Icon name="plug" /><span>{t('st.backend')}</span></p> : null}
+        {sync.backend === 'off' ? <p className="ht-banner" role="status"><Icon name="plug" /><span>{backendText(t)}</span></p> : null}
         {!doc.prefs.hintDismissed && !editing && !side ? <p className="ht-banner" data-kind="hint" role="note"><Icon name="sparkle" /><span>{t('hint.first')}</span><Button variant="ghost" size="icon-xs" aria-label={t('act.dismiss')} title={t('act.dismiss')} onClick={() => R.store.setPref('hintDismissed', true)}><Icon name="close" /></Button></p> : null}
         {!editing && !side ? <JobOffer /> : null}
         <QuickLaunch />
@@ -542,6 +611,7 @@ export function DashboardPage({ side = false }) {
         {editing ? <EditBar /> : null}
         <div className="ht-grid" id={`${pre}-grid`} role="tabpanel" aria-labelledby={`${pre}-tab-${view.id}`}>
           {view.cards.map(c => <CardFrame key={c.id} c={c} />)}
+          {editing ? null : <QuietLine cards={view.cards} />}
         </div>
         {!view.cards.length ? <p className="ht-empty">{t('view.empty')} {side ? null : <button type="button" className="ht-link" onClick={() => { R.store.beginEdit(); $dlg.set({ kind: 'gallery' }) }}>{t('gal.title')}</button>}</p> : null}
       </div>

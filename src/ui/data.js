@@ -1,8 +1,8 @@
 // Data doors per card. All through the SDK's one query client, keyed under ctx.source so
 // dispose can drop them. No sample data anywhere: a failed door is an error/unavailable state.
 import { atom, host, useQuery, useValue } from '@hermes/plugin-sdk'
-import { $sync, R, restRetry, useDoc } from './runtime.js'
-import { cliJson, gatherApprovals, gatherUsage } from '../state/format.js'
+import { $at, $sync, R, restAt, useDoc } from './runtime.js'
+import { cliJson, gatherApprovals, gatherUsage, isOverdue } from '../state/format.js'
 import { inboxList } from '../state/inbox.js'
 import { projectList } from '../state/projects.js'
 import { orUnavailable } from '../state/rpc.js'
@@ -13,6 +13,8 @@ import { atLeast, logFile, logLevel, parseLogs } from '../state/logs.js'
 const MS = { '15s': 15e3, '30s': 30e3, '1m': 60e3, '5m': 300e3, manual: false }
 export const useRefresh = () => MS[useDoc()?.prefs.refresh] ?? 60e3
 export const qk = (...k) => [R.ctx.source, ...k]
+// For a read through ctx.rest, which reaches the agent in front: the key names that place right after the name.
+const restKey = (name, ...more) => qk(name, $at.get(), ...more)
 const rpc = (m, p = {}, t) => host.request(m, p, t)
 const minMs = (ms, floor) => (ms === false ? false : Math.max(ms, floor))
 // Every query sets `retry` itself, because the host default differs (0.23: three retries; 1.1: one). `once` is for cheap reads
@@ -41,7 +43,7 @@ export function useApprovals() {
   const sessions = active.data || []
   const busy = sessions.filter(s => s.status && s.status !== 'idle').sort((a, b) => (b.status === 'waiting') - (a.status === 'waiting')).slice(0, 20) // waiting first: past 20 busy sessions the rest are not asked
   const q = useQuery({
-    queryKey: qk('approvals', busy.map(s => s.id).join(',')),
+    queryKey: qk('approvals', busy.map(s => s.id + (s.status === 'waiting' ? '!' : '')).join(',')), // a chat that starts to wait is asked again
     enabled: active.isSuccess,
     refetchInterval: sessions.some(s => s.status === 'waiting') ? 15e3 : 60e3,
     retry: 0, // the poll is the retry; the error state should show at once
@@ -67,7 +69,9 @@ export function useRecentSessions() {
 
 export function useCron() {
   const every = useRefresh()
-  return useQuery({ queryKey: qk('cron'), queryFn: async () => (await rpc('cron.manage', { action: 'list', include_disabled: true })).jobs || [], refetchInterval: minMs(every, 60e3), retry: once }) // on "Manually" there is no next poll
+  // "Overdue" is decided here, once: the page can hold an old list for hours, and a later clock would call every job in it overdue.
+  const list = async () => ((await rpc('cron.manage', { action: 'list', include_disabled: true })).jobs || []).map(j => (isOverdue(j, Date.now()) ? { ...j, overdue: true } : j))
+  return useQuery({ queryKey: qk('cron'), queryFn: list, refetchInterval: minMs(every, 60e3), retry: once }) // on "Manually" there is no next poll
 }
 
 export function useMcp() {
@@ -85,8 +89,8 @@ export function useModels() {
 }
 
 export function useSkillsUsage() {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('skills-usage'), queryFn: () => rest('/skills-usage'), refetchInterval: minMs(every, 5 * 60e3), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('skills-usage')
+  return useQuery({ queryKey: key, queryFn: () => rest(key, '/skills-usage'), refetchInterval: minMs(every, 5 * 60e3), retry: 0, enabled: on })
 }
 
 export function useSkills() {
@@ -99,7 +103,10 @@ export function useSkills() {
 // next one loads, and "Only when I press Refresh" sets no timer.
 // shortcut: Hermes answers from its own cache (15 min old at most) and does not say when it read a fresh window, so the card says "Checked", not "Updated" (rows with `cached`); show the reading's age if Hermes ever sends it.
 const noData = new Map()
+// Held for the window, not per place: dropped when the window moves to another machine or agent, and on a reload of the plugin.
+export const forgetWindow = () => { $clarify.set({}); noData.clear() }
 const REREAD_MS = 5e3 // usage_pending: Hermes started its read with our question; look once more after this
+export const USAGE_MS = 10 * 60e3 // plan usage is the slowest read a card stands on
 export function useUsage(only) {
   const every = useRefresh()
   const models = useModels()
@@ -111,8 +118,8 @@ export function useUsage(only) {
   const q = useQuery({
     queryKey: qk('usage', slugs.join(',')),
     enabled: models.isSuccess,
-    staleTime: 10 * 60e3,
-    refetchInterval: every === false ? false : 10 * 60e3,
+    staleTime: USAGE_MS,
+    refetchInterval: every === false ? false : USAGE_MS,
     retry: 0, // one `hermes usage` process per provider: never run the round twice (gatherUsage already skips a failing provider)
     placeholderData: prev => prev,
     queryFn: async () => gatherPlan(
@@ -148,62 +155,65 @@ export function useDelegation() {
 }
 
 // Backend routes: {available:false, reason} is data, not an error; a 404 means no backend.
-const rest = path => restRetry(path)
-const useBackendOn = () => useValue($sync).backend !== 'off' // known-off backend: no point fetching (the card says how to enable it)
+// The call is for the key's place: for a moment after a switch the card of the place before can still ask, and then nothing is sent.
+const rest = (key, path) => restAt(key[2], path)
+// Every hook of a backend route calls this, so its key follows the place too. Known-off backend: no point fetching (the card says how to enable it).
+const useBackendOn = () => { useValue($at); return useValue($sync).backend !== 'off' }
 // The last samples, kept across reloads in ctx.storage: per device, never in the synced layout document. One write per new sample.
 // shortcut: two open windows each keep their own line and the last writer is what a reload gets; merge them if that is ever noticed.
 const HIST = 'machine-history'
 let hist = { cpu: [], mem: [] }
-export const machineHistory = () => hist
-function addSample(m) {
-  const host = m.hostname || ''
-  if (hist.host !== host) hist = restoreHistory(R.ctx.storage.get(HIST, null), host, m.at) // first answer after a load, or another gateway
+const machineOf = place => place.split('::')[0]
+export const machineHistory = () => (hist.host?.startsWith(machineOf($at.get()) + '::') ? hist : { cpu: [], mem: [] }) // never the line of another machine
+function addSample(m, place) {
+  const host = `${machineOf(place)}::${m.hostname || ''}`
+  if (hist.host !== host) hist = restoreHistory(R.ctx.storage.get(HIST, null), host, m.at) // first answer after a load, or another machine
   const cpu = pushSample(hist.cpu, m.at, m.cpu_percent), mem = pushSample(hist.mem, m.at, m.memory?.percent)
   if (cpu === hist.cpu && mem === hist.mem) return
   hist = { host, cpu, mem }
   try { R.ctx.storage.set(HIST, hist) } catch { /* storage full: the line still works until the next reload */ }
 }
 export function useMachine() {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('machine'), queryFn: async () => {
-    const m = await rest('/machine')
-    if (m?.available) addSample(m)
+  const every = useRefresh(), on = useBackendOn(), key = restKey('machine')
+  return useQuery({ queryKey: key, queryFn: async () => {
+    const m = await rest(key, '/machine')
+    if (m?.available) addSample(m, key[2])
     return m
   }, refetchInterval: minMs(every, 10e3), retry: 0, enabled: on })
 }
 export function useFiles(range) {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('files', range), queryFn: () => rest(`/files?days=${range === 'today' ? 'today' : parseInt(range, 10)}&limit=60`), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('files', range)
+  return useQuery({ queryKey: key, queryFn: () => rest(key, `/files?days=${range === 'today' ? 'today' : parseInt(range, 10)}&limit=60`), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
 }
 export function useWorkers(range) {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('workers', range), queryFn: () => rest(`/workers?days=${range === 'today' ? 'today' : parseInt(range, 10)}&limit=60`), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('workers', range)
+  return useQuery({ queryKey: key, queryFn: () => rest(key, `/workers?days=${range === 'today' ? 'today' : parseInt(range, 10)}&limit=60`), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
 }
 // The user's last 30 days of Workers: only the base for the "usual finish" estimate on the Live tasks card, so it is read slowly.
 export function useWorkerHistory() {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('workers-usual'), queryFn: () => rest('/workers?days=30&limit=200'), refetchInterval: minMs(every, 300e3), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('workers-usual')
+  return useQuery({ queryKey: key, queryFn: () => rest(key, '/workers?days=30&limit=200'), refetchInterval: minMs(every, 300e3), retry: 0, enabled: on })
 }
 export function useMemory() {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('memory'), queryFn: () => rest('/memory'), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('memory')
+  return useQuery({ queryKey: key, queryFn: () => rest(key, '/memory'), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
 }
 export function useSpend(range) {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('spend', range), queryFn: () => rest(`/spend?days=${range === 'today' ? 'today' : parseInt(range, 10)}`), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('spend', range)
+  return useQuery({ queryKey: key, queryFn: () => rest(key, `/spend?days=${range === 'today' ? 'today' : parseInt(range, 10)}`), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on })
 }
 export function useActivity(range) {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('activity', range), queryFn: () => rest(`/activity?days=${range === 'today' ? 'today' : parseInt(range, 10)}&limit=10`), refetchInterval: minMs(every, 60e3), retry: 1, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('activity', range)
+  return useQuery({ queryKey: key, queryFn: () => rest(key, `/activity?days=${range === 'today' ? 'today' : parseInt(range, 10)}&limit=10`), refetchInterval: minMs(every, 60e3), retry: 1, enabled: on })
 }
 // 5 s while the last answer says something runs (the lanes move), else the user's refresh, never faster than 15 s; Manually = no timer.
 export function useLive() {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('live'), queryFn: () => rest('/live'), refetchInterval: q => (every === false ? false : q.state.data?.running === true ? 5e3 : minMs(every, 15e3)), retry: 0, enabled: on })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('live')
+  return useQuery({ queryKey: key, queryFn: () => rest(key, '/live'), refetchInterval: q => (every === false ? false : q.state.data?.running === true ? 5e3 : minMs(every, 15e3)), retry: 0, enabled: on })
 }
 export function useJobOutput(id) {
-  const every = useRefresh(), on = useBackendOn()
-  return useQuery({ queryKey: qk('job-output', id), queryFn: () => rest('/job-output?id=' + encodeURIComponent(id)), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on && !!id })
+  const every = useRefresh(), on = useBackendOn(), key = restKey('job-output', id)
+  return useQuery({ queryKey: key, queryFn: () => rest(key, '/job-output?id=' + encodeURIComponent(id)), refetchInterval: minMs(every, 60e3), retry: 0, enabled: on && !!id })
 }
 
 // Log tail through the Desktop host (the app's own /api/logs). No plugin backend; older Hermes without host.logs -> unavailable.

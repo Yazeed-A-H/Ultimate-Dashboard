@@ -82,10 +82,11 @@ export function Q({ q, children, wait, backend }) {
 }
 
 // Footer line for a query: "Updated 2m ago", or the stale marker when the last refetch failed. `k`: another sentence, for data whose own age is not known.
-export function Updated({ q, extra, k }) {
+// `also`: the card's other read; its failure marks the line too, the time stays `q`'s.
+export function Updated({ q, extra, k, also }) {
   const t = useT(), { ago } = useTime()
   if (!q?.dataUpdatedAt) return extra ? <>{extra}</> : null
-  const stale = !!q.error
+  const stale = !!(q.error || also?.error)
   return <>{extra}<span data-stale={stale ? 'true' : undefined}>{t(k || (stale ? 'st.stale' : 'st.updated'), { t: ago(q.dataUpdatedAt) })}</span></>
 }
 

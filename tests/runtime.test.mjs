@@ -113,9 +113,10 @@ function backend(over = {}) {
 }
 async function boot(b, saved = null, sink = {}) {
   const timers = []
-  Object.assign(H, { notify: m => (timers.notes ||= []).push(m.message) })
+  const still = v => ({ get: () => v, listen: () => () => {} }) // the host.state atoms the plugin follows
+  Object.assign(H, { notify: m => (timers.notes ||= []).push(m.message), state: { connectionId: still(null), profile: still('default'), focusedSessionOwner: still(null) } })
   start({
-    rest: b.rest, i18n: { t: k => k }, storage: { get: (k, d) => (k === 'doc' && saved ? saved : d), set: (k, v) => { sink[k] = v } }, onDispose() {},
+    rest: b.rest, i18n: { t: k => k }, storage: { get: (k, d) => (k === 'doc:local::default' && saved ? saved : d), set: (k, v) => { sink[k] = v }, remove() {} }, onDispose() {},
     setTimeout: f => { timers.push(f); return () => {} }, setInterval: () => () => {}, addEventListener: () => () => {}
   })
   const flush = async (max = 50) => { await settle(); while (timers.length && max--) { timers.shift()(); await settle() } } // bounded: a save loop fails the test instead of hanging it
@@ -287,7 +288,8 @@ test('sync: a window reopened after an offline edit merges against the persisted
   const sink = {}
   await boot(b, { rev: 5, doc: mine.persistable(), clean: false, base: JSON.stringify(base.persistable()) }, sink)
   assert.equal(b.doc.views.length, 3); assert.equal(b.doc.prefs.name, 'B name'); assert.equal(b.doc.prefs.range, '7d')
-  assert.equal(sink.doc.clean, true); assert.equal(typeof sink.doc.base, 'string'); assert.equal(typeof sink.doc.rev, 'number')
+  const kept = sink['doc:local::default']
+  assert.equal(kept.clean, true); assert.equal(typeof kept.base, 'string'); assert.equal(typeof kept.rev, 'number')
 })
 
 test('sync: same rev but another updated_at (switched gateway) is adopted, not overwritten', async () => {
@@ -383,9 +385,9 @@ test('lifecycle: a request of a disposed instance does not write into the re-ena
   R.store.setPref('range', '7d'); await flush() // the PUT is in flight on the old ctx
   const b2 = serve(backend({ rev: 9, doc: remoteDoc('Gateway 2') })), sink = {}
   await boot(b2, null, sink)
-  assert.equal(sink.doc.rev, 9)
+  assert.equal(sink['doc:local::default'].rev, 9)
   rel(); await settle(); await settle()
-  assert.equal(sink.doc.rev, 9, 'the old PUT\'s rev is not written into the new storage')
+  assert.equal(sink['doc:local::default'].rev, 9, 'the old PUT\'s rev is not written into the new storage')
   assert.equal(R.store.get().prefs.name, 'Gateway 2'); assert.equal(b2.puts.length, 0)
 })
 

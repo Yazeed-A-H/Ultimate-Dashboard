@@ -1,6 +1,6 @@
-// SDK exports newer than requires_hermes (0.23.0). The host serves `@hermes/plugin-sdk` as a real ES module that exports
-// exactly the names it has, so a NAMED import of a missing one stops the whole bundle from loading. These are read off the
-// namespace instead (undefined on an older host), with the plugin's own code as the fallback.
+// SDK exports newer than Hermes 0.23.0, all present from requires_hermes (1.1.0). The host serves `@hermes/plugin-sdk` as a
+// real ES module that exports exactly the names it has, so a NAMED import of a missing one stops the whole bundle from loading.
+// They are still read off the namespace (undefined on an older host), with the plugin's own code as the fallback.
 import * as sdk from '@hermes/plugin-sdk'
 
 // A proxy's HTML error page reads as one short sentence; every other error keeps its own text.

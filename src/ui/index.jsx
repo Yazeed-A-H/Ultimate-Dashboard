@@ -3,18 +3,18 @@
 import { KEYBINDS_AREA, PALETTE_AREA, queryClient, ROUTES_AREA, SIDEBAR_NAV_AREA, host } from '@hermes/plugin-sdk'
 import { shortcutLabel } from '../state/format.js'
 import { CSS } from './css.js'
-import { $clarify } from './data.js'
+import { $clarify, forgetWindow } from './data.js'
 import { STATUS_AREA } from './host-compat.js'
 import { BUNDLES, REDESIGN } from './i18n.js'
-import { closePanel, onEditKeys, DashboardPage } from './page.jsx'
+import { closePanel, onEditKeys, DashboardPage, Placed } from './page.jsx'
 import { visible } from './parts.jsx'
 import { launch } from './quick.js'
-import { $doc, ID, R, start } from './runtime.js'
+import { $doc, ask, ID, R, start } from './runtime.js'
 import { General, LayoutsPage, PinnedPage, QuickLaunchPage } from './settings.jsx'
 import { PATH, StatusChip } from './status.jsx'
 
 // The same functions at every registration: Hermes mounts a settings page anew when its render function is another one, and the open page would lose its state.
-const general = () => <General />, quickLaunch = () => <QuickLaunchPage />, pinned = () => <PinnedPage />, layouts = () => <LayoutsPage />
+const general = () => <Placed page={General} />, quickLaunch = () => <Placed page={QuickLaunchPage} />, pinned = () => <Placed page={PinnedPage} />, layouts = () => <Placed page={LayoutsPage} />
 
 export default {
   id: ID,
@@ -32,7 +32,7 @@ export default {
 
     start(ctx)
 
-    ctx.register({ id: 'page', area: ROUTES_AREA, data: { path: PATH }, render: () => <DashboardPage /> })
+    ctx.register({ id: 'page', area: ROUTES_AREA, data: { path: PATH }, render: () => <Placed page={DashboardPage} /> })
 
     // Sidebar row + palette command + settings pages carry strings fixed at registration, so they are re-registered when one of
     // them changed: another locale, a renamed row, or the redesign's own wording ("Pinned routines"). Hermes announces a shell
@@ -104,6 +104,19 @@ export default {
     ctx.onDispose($doc.listen(keys))
     ctx.onDispose(() => { if (offKeys) offKeys() })
 
+    // The window itself moved to another machine or agent: every answer and kept question is the old one's, and the layout is
+    // asked for again also when the place keeps its name. A chat of another agent coming to the front is not such a move, it
+    // only changes the place (runtime.js). A machine name that only becomes known (null, then a value) is not one either.
+    let machine = host.state.connectionId.get(), agent = host.state.gatewayProfile.get() || 'default'
+    const windowMoved = () => {
+      const m = host.state.connectionId.get() || machine, a = host.state.gatewayProfile.get() || 'default'
+      const moved = a !== agent || (!!machine && m !== machine)
+      machine = m; agent = a
+      if (moved) { forgetWindow(); queryClient.resetQueries({ queryKey: [ctx.source] }); ask() }
+    }
+    forgetWindow() // module state outlives disable -> enable
+    for (const a of [host.state.connectionId, host.state.gatewayProfile]) ctx.onDispose(a.listen(windowMoved))
+
     // Clarify questions only arrive as events; approvals re-fetch on their events.
     // A new approval may come from a session the active list has not seen yet: refresh both.
     const refetch = () => { queryClient.invalidateQueries({ queryKey: [ctx.source, 'active'] }); queryClient.invalidateQueries({ queryKey: [ctx.source, 'approvals'] }) }
@@ -149,14 +162,16 @@ export default {
     }
     for (const type of ['subagent.spawn_requested', 'subagent.start', 'subagent.complete']) ctx.onEvent(type, workersMoved)
     // Chats changed on disk. While a turn runs Hermes sends this every ~2 s: the live list (small, approvals follow it) re-reads
-    // each time, the stored list, the Inbox (Hermes' own Inbox follows this event too) and the Live tasks card (Workers of a chat this window has not opened
-    // send no event of their own) at most every 10 s (Hermes' own sidebar waits as long).
-    // "Only when I press Refresh" keeps those three still and only marks them old. Queries with no card on screen are never fetched here: with only the status-bar chip
+    // each time and once more 10 s later (a chat starts to wait just after its tool call is written, and sends nothing then), the stored list, the Inbox
+    // (Hermes' own Inbox follows this event too), the Live tasks card and the Worker status (Workers of a chat this window has not opened send no event of
+    // their own) at most every 10 s (Hermes' own sidebar waits as long).
+    // "Only when I press Refresh" keeps those four still and only marks them old. Queries with no card on screen are never fetched here: with only the status-bar chip
     // (R.mounts 0) the live list is marked old and the chip's own poll reads it, else one small chip would ask every ~2 s.
     let later = null
+    const readActive = () => queryClient.invalidateQueries({ queryKey: [ctx.source, 'active'], refetchType: R.mounts > 0 ? 'active' : 'none' })
     ctx.onEvent('sessions.changed', () => {
-      queryClient.invalidateQueries({ queryKey: [ctx.source, 'active'], refetchType: R.mounts > 0 ? 'active' : 'none' })
-      later ||= ctx.setTimeout(() => { later = null; moved('sessions', 'inbox', 'live') }, 10e3)
+      readActive()
+      later ||= ctx.setTimeout(() => { later = null; readActive(); moved('sessions', 'inbox', 'live', 'delegation') }, 10e3)
     })
     ctx.onEvent('message.complete', ev => {
       const sid = ev.session_id

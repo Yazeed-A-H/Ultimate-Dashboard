@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 
 const SDK = `
-export const host = {}
+export const host = { state: { connectionId: { get: () => null }, profile: { get: () => 'default' }, focusedSessionOwner: { get: () => null } } }
 export const atom = v => ({ get: () => v, set() {}, listen: () => () => {} })
 export const useValue = a => a.get()
 export const useQuery = o => globalThis.__useQuery(o)
@@ -26,8 +26,20 @@ test('approvals: with more than 20 busy sessions the waiting ones are asked firs
   useApprovals()
   const ids = asked.split(',')
   assert.equal(ids.length, 20)
-  assert.equal(ids[0], 'w1')
+  assert.equal(ids[0], 'w1!')
   assert.ok(!ids.includes('idle'))
+})
+
+test('approvals: a chat that starts to wait is asked again, one that goes from starting to working is not', () => {
+  R.ctx = { source: 't' }
+  const key = status => {
+    let asked
+    globalThis.__useQuery = o => (o.queryKey[1] === 'active' ? { data: [{ id: 'a', status }], isSuccess: true } : ((asked = o.queryKey[2]), { data: undefined }))
+    useApprovals()
+    return asked
+  }
+  assert.notEqual(key('working'), key('waiting'))
+  assert.equal(key('working'), key('starting'))
 })
 
 test('machine history survives a reload, in ctx.storage only, with at most one write per poll', async () => {
@@ -59,6 +71,22 @@ test('machine history survives a reload, in ctx.storage only, with at most one w
   const c = await load(3)
   assert.equal((await poll()).available, true)
   assert.equal(c.machineHistory().cpu.length, 1)
+})
+
+test('cron query: "overdue" is decided when the list is read, so an old list does not turn overdue later', async () => {
+  const { useCron } = await import('../src/ui/data.js')
+  const { evaluateHealth } = await import('../src/state/health.js')
+  const { host } = await import('@hermes/plugin-sdk')
+  R.ctx = { source: 't' }
+  let query
+  globalThis.__useQuery = o => ((query = o), {})
+  useCron()
+  const now = Date.now(), job = (job_id, minutes) => ({ job_id, enabled: true, schedule: 'every 5m', next_run_at: new Date(now - minutes * 60e3).toISOString() })
+  host.request = async () => ({ jobs: [job('late', 20), job('due', 5)] })
+  const list = await query.queryFn()
+  assert.deepEqual(list.map(j => [j.job_id, j.overdue]), [['late', true], ['due', undefined]])
+  const later = evaluateHealth({ status: { gateway_running: true }, cron: list, now: now + 5 * 36e5 })
+  assert.deepEqual(later.items.map(i => [i.name, i.detail]), [['late', 'overdue']])
 })
 
 // v06-cards

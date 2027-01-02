@@ -53,7 +53,7 @@ if os.name == "nt":
     shutil.copytree(ROOT / "plugin", PLUGIN)
 else:
     PLUGIN.symlink_to(ROOT / "plugin", target_is_directory=True)
-hermes("plugins", "validate", str(ROOT / "plugin"))
+hermes("plugins", "validate", "--require-sdk", str(ROOT / "plugin"))
 hermes("plugins", "enable", "ultimate-dashboard")
 listed = hermes("plugins", "list", "--plain", "--no-bundled")
 assert any(l.split()[:1] == ["enabled"] and "ultimate-dashboard" in l for l in listed.splitlines()), "ultimate-dashboard not listed as enabled"

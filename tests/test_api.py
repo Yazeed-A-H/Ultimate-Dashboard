@@ -295,6 +295,43 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(run(self.api.get_state())["rev"], 1)
         self.assertEqual(sorted(p.name for p in (self.home / "plugin-data" / "ultimate-dashboard").iterdir()), ["state.json"])
 
+    def test_state_names_its_store_and_never_writes_it(self):
+        store = run(self.api.get_state())["store"]
+        self.assertRegex(store, r"^[0-9a-f]{16}$")
+        ok = put(self.api, {"base_rev": 0, "doc": self.doc(), "store": store})
+        self.assertEqual((ok["conflict"], ok["rev"], ok["store"]), (False, 1, store))
+        stale = put(self.api, {"base_rev": 0, "doc": self.doc(), "store": store})
+        self.assertEqual((stale["conflict"], stale["store"]), (True, store))
+        f = self.home / "plugin-data" / "ultimate-dashboard" / "state.json"
+        self.assertNotIn("store", json.loads(f.read_bytes()))
+
+    def test_state_refuses_a_save_meant_for_another_store(self):
+        self.assertEqual(put(self.api, {"base_rev": 0, "doc": self.doc()})["rev"], 1)  # without the field: as before
+        f = self.home / "plugin-data" / "ultimate-dashboard" / "state.json"
+        before, own = f.read_bytes(), run(self.api.get_state())["store"]
+        for other in ("0" * 16, "old", None, 7):  # the rev matches: only the store differs
+            out = put(self.api, {"base_rev": 1, "doc": self.doc() | {"x": 1}, "store": other})
+            self.assertEqual((out["conflict"], out["rev"], out["doc"], out["store"]), (True, 1, self.doc(), own), other)
+        self.assertEqual(f.read_bytes(), before)
+        self.assertEqual(put(self.api, {"base_rev": 1, "doc": self.doc()})["rev"], 2)
+
+    def test_state_store_is_the_file_on_this_machine(self):
+        store = run(self.api.get_state())["store"]
+        put(self.api, {"base_rev": 0, "doc": self.doc()})
+        (self.home / "plugin-data" / "ultimate-dashboard" / "state.json").unlink()
+        self.assertEqual(run(self.api.get_state())["store"], store)  # the same after the file is lost
+        link = self.home / "link"
+        link.symlink_to(self.home, target_is_directory=True)
+        self.assertEqual(run(load(link).get_state())["store"], store)  # and through a symlinked home
+        with tempfile.TemporaryDirectory() as other:  # another profile
+            self.assertNotEqual(run(load(Path(other)).get_state())["store"], store)
+        with mock.patch("socket.gethostname", return_value="another-machine"):  # the same path on another machine
+            self.assertNotEqual(run(load(self.home).get_state())["store"], store)
+
+    def test_state_store_with_an_undecodable_hostname(self):
+        with mock.patch("socket.gethostname", return_value="caf\udce9"):  # bytes the locale cannot decode come back as surrogates
+            self.assertRegex(run(self.api.get_state())["store"], r"^[0-9a-f]{16}$")
+
     def test_files(self):
         out = self.api.files(days="7")
         self.assertTrue(out["available"])

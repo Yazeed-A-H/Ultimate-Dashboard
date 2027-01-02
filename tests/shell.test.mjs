@@ -68,13 +68,14 @@ const all = nodes => nodes.flatMap(n => (typeof n === 'string' ? [] : [n, ...all
 const text = nodes => nodes.map(n => (typeof n === 'string' ? n : text(n.kids))).join('')
 const bare = s => s.replace(/[\u2066-\u2069]/g, '')
 
+const still = v => ({ get: () => v, listen: () => () => {} }) // the host.state atoms the plugin follows
 function setup(prefs = {}, plugin = M.plugin) {
   const calls = { nav: [], open: [], work: [], closed: 0, labels: 0, locale: [] }, on = {}, live = new Set(), disposers = []
   G.queries.length = 0; G.answers = {}; G.invalidated.length = 0; G.locale = 'en'; location.hash = '#/ultimate-dashboard'; setShell(null)
   const reg = (...i) => { i.forEach(x => live.add(x)); return () => i.forEach(x => live.delete(x)) }, off = () => {}
   Object.assign(G.host, {
     navigate: p => calls.nav.push(p), openSession: async id => { calls.open.push(id) }, notify() {}, request: async () => ({}), i18n: undefined,
-    state: { focusedStoredSessionId: { get: () => 'chat-1' } },
+    state: { connectionId: still(null), profile: still('default'), gatewayProfile: still('default'), focusedSessionOwner: still(null), focusedStoredSessionId: { get: () => 'chat-1' } },
     openWorkspace: (id, o) => { calls.work.push([id, o]); return () => { calls.closed++; o.onClose?.() } }
   })
   const store = M.createStore(); for (const [k, v] of Object.entries(prefs)) store.setPref(k, v)

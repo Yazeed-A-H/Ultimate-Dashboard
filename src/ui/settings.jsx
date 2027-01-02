@@ -13,10 +13,13 @@ import { errText, STATUS_AREA } from './host-compat.js'
 import { Icon } from './icon.jsx'
 import { viewName } from './page.jsx'
 import { Confirm, ModelName, SaveInput, latin, useReturnFocus } from './parts.jsx'
-import { $sync, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
+import { removeShortcut } from './quick.js'
+import { $sync, backendText, R, useDoc, useLocale, useMounted, useT } from './runtime.js'
 
 const Sec = ({ title, desc, children }) => <section className="ht-set-sec">{title ? <h3>{title}</h3> : null}{desc ? <p className="ht-set-d">{desc}</p> : null}{children}</section>
 const Wrap = ({ children }) => { useMounted(); return <div className="ht ht-set" style={{ blockSize: 'auto', overflow: 'visible' }}>{children}</div> }
+
+const cut = draft => (draft.length > 120 ? draft.slice(0, 120) + '…' : draft)
 
 // Up / down pair. aria-disabled (not disabled) at the ends, so the button that was just pressed keeps keyboard focus.
 function MoveBtns({ i, n, name, onMove }) {
@@ -97,7 +100,7 @@ export function General() {
           <SelectContent>{NAV_ICONS.map(n => <SelectItem key={n} value={n}><span style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}><i className={`codicon codicon-${n}`} aria-hidden="true" />{t('icon.' + n)}</span></SelectItem>)}</SelectContent>
         </Select>} />
       <ListRow title={t('s.tips')} description={t('s.tipsD')} action={<Button size="sm" variant="outline" className="ht-off" aria-disabled={!(doc.prefs.hintDismissed || doc.prefs.jobOfferDismissed) || undefined} onClick={() => { if (!(doc.prefs.hintDismissed || doc.prefs.jobOfferDismissed)) return; R.store.setPref('hintDismissed', false); R.store.setPref('jobOfferDismissed', false); host.notify({ kind: 'success', message: t('s.done') }) }}>{t('s.tipsShow')}</Button>} />
-      <ListRow title={t('s.sync')} description={[sync.backend === 'on' ? t('s.syncOn', { v: sync.version || '?' }) : sync.backend === 'off' ? t('st.backend') : t('st.loading'), sync.error && sync.backend !== 'off' ? t('s.syncErr', { err: sync.error }) : ''].filter(Boolean).join(' ')} />
+      <ListRow title={t('s.sync')} description={[sync.backend === 'on' ? t('s.syncOn', { v: sync.version || '?' }) : sync.backend === 'off' ? backendText(t) : t('st.loading'), sync.error && sync.backend !== 'off' ? t('s.syncErr', { err: sync.error }) : ''].filter(Boolean).join(' ')} />
       <ListRow title={t('s.about')} description={t('s.aboutD')} />
     </Wrap>
   )
@@ -131,7 +134,8 @@ function ModelSelect({ value, onChange, label }) {
   )
 }
 
-function ShortcutDialog({ sc, onClose }) {
+// `parked`: a big task. It has no "Where it goes" and no key: both would skip the model rule of its card.
+function ShortcutDialog({ sc, parked, onClose }) {
   const t = useT(), skills = useSkills(), focusBack = useReturnFocus(true) // mounted only while open
   const [skill, setSkill] = useState(sc?.skill || ''), [label, setLabel] = useState(sc?.label || '')
   const [model, setModel] = useState(sc?.model ? { provider: sc.provider, model: sc.model } : null), [prompt, setPrompt] = useState(sc?.prompt || '')
@@ -146,14 +150,14 @@ function ShortcutDialog({ sc, onClose }) {
     e.preventDefault(); els[Math.max(0, Math.min(els.length - 1, n))].focus()
   }
   const save = () => {
-    const x = { skill, label, prompt, target, key, provider: model?.provider || null, model: model?.model || null }
+    const x = { skill, label, prompt, target, key, provider: model?.provider || null, model: model?.model || null, parked }
     const ok = sc ? R.store.updateShortcut(sc.id, x) : R.store.addShortcut(x)
     if (ok) onClose()
   }
   return (
     <Dialog open onOpenChange={o => { if (!o) onClose() }}>
       <DialogContent className="ht-dlg ht-dlg-form" onCloseAutoFocus={focusBack}>
-        <DialogHeader className="ht-dh"><DialogTitle>{t(sc ? 's.editShortcut' : 's.addShortcut')}</DialogTitle></DialogHeader>
+        <DialogHeader className="ht-dh"><DialogTitle>{t(parked ? (sc ? 's.editBig' : 's.addBig') : sc ? 's.editShortcut' : 's.addShortcut')}</DialogTitle></DialogHeader>
         <form className="ht-form ht-form-sticky" onSubmit={e => { e.preventDefault(); save() }}>
           <div className="ht-form-body">
             <label className="ht-fld"><span className="ht-fld-l">{t('s.prompt')}</span><Textarea className="ht-textarea ht-prompt" value={prompt} maxLength={2000} rows={4} dir="auto" autoFocus onChange={e => setPrompt(e.target.value)} aria-describedby="ht-pr-d" /><span id="ht-pr-d">{t('s.promptD')}</span></label>
@@ -170,9 +174,11 @@ function ShortcutDialog({ sc, onClose }) {
               <summary>{t('s.advanced')}</summary>
               <div className="ht-form">
                 <div className="ht-fld"><span className="ht-fld-l">{t('s.model')}</span><ModelSelect value={model} onChange={setModel} label={t('s.model')} /></div>
-                <div className="ht-fld"><span className="ht-fld-l" id="ht-sc-target">{t('s.target')}</span>
-                  <div role="group" aria-labelledby="ht-sc-target"><SegmentedControl options={[{ id: 'new', label: t('s.targetNew') }, { id: 'current', label: t('s.targetCurrent') }]} value={target} onChange={setTarget} /></div><span>{t('s.targetD')}</span></div>
-                <div className="ht-fld"><span className="ht-fld-l">{t('s.key')}</span><KeyField value={key} onChange={setKey} exceptId={sc?.id} label={t('s.key')} /><span>{t('s.keyD')}</span></div>
+                {parked ? null : <>
+                  <div className="ht-fld"><span className="ht-fld-l" id="ht-sc-target">{t('s.target')}</span>
+                    <div role="group" aria-labelledby="ht-sc-target"><SegmentedControl options={[{ id: 'new', label: t('s.targetNew') }, { id: 'current', label: t('s.targetCurrent') }]} value={target} onChange={setTarget} /></div><span>{t('s.targetD')}</span></div>
+                  <div className="ht-fld"><span className="ht-fld-l">{t('s.key')}</span><KeyField value={key} onChange={setKey} exceptId={sc?.id} label={t('s.key')} /><span>{t('s.keyD')}</span></div>
+                </>}
               </div>
             </details>
           </div>
@@ -184,29 +190,30 @@ function ShortcutDialog({ sc, onClose }) {
 }
 
 export function QuickLaunchPage() {
-  const t = useT(), doc = useDoc(), [edit, setEdit] = useState(null) // null | 'new' | shortcut
-  const list = doc.shortcuts
-  const removeShortcut = (sc, i) => {
-    if (!R.store.deleteShortcut(sc.id)) return
-    // The key may have been given to another shortcut meanwhile; then it comes back without it.
-    const undo = () => { const id = R.store.addShortcut(sc) || R.store.addShortcut({ ...sc, key: '' }); if (id) R.store.moveShortcut(id, i) }
-    host.notify({ kind: 'info', message: t('s.removed', { name: shortcutLabel(sc) }), durationMs: 8000, action: { label: t('act.undo'), onClick: undo } })
+  const t = useT(), doc = useDoc(), [edit, setEdit] = useState(null) // null | { sc?, parked }
+  // Shortcuts and big tasks share one stored list: Move works within each, and the store takes the index in the full one.
+  const group = parked => {
+    const list = doc.shortcuts.filter(sc => !!sc.parked === parked), title = t(parked ? 's.big' : 's.shortcuts')
+    return (
+      <Sec title={title} desc={t(parked ? 's.bigD' : 's.shortcutsD')}>
+        {list.length ? <ol aria-label={title}>{list.map((sc, i) => (
+          <li key={sc.id} className="ht-sc">
+            <Icon name={parked ? 'flame' : 'sparkle'} />
+            <span className="ht-sc-x"><span className="ht-sc-l" dir="auto">{shortcutLabel(sc)}</span><span className="ht-sc-m"><bdi dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{cut(shortcutDraft(sc).trim())}</bdi>{sc.model ? <> · <ModelName model={sc.model} /></> : null}{sc.target === 'current' ? ` · ${t('s.targetCurrent')}` : ''}{sc.key ? <> · <bdi dir="ltr">{comboLabel(sc.key, IS_MAC)}</bdi></> : null}</span></span>
+            <MoveBtns i={i} n={list.length} name={shortcutLabel(sc)} onMove={j => R.store.moveShortcut(sc.id, doc.shortcuts.indexOf(list[j]))} />
+            <Button size="sm" variant="ghost" onClick={() => setEdit({ sc, parked })} aria-label={`${t('act.edit')}: ${shortcutLabel(sc)}`}>{t('act.edit')}</Button>
+            <Button size="sm" variant="ghost" onClick={() => removeShortcut(sc)} aria-label={`${t('act.delete')}: ${shortcutLabel(sc)}`}><Icon name="trash" /></Button>
+          </li>))}</ol> : <p className="ht-set-d">{t(parked ? 's.noBig' : 's.noShortcuts')}</p>}
+        <div><Button size="sm" onClick={() => setEdit({ parked })}><Icon name="add" /><span>{t(parked ? 's.addBig' : 's.addShortcut')}</span></Button></div>
+      </Sec>
+    )
   }
   return (
     <Wrap>
       <ListRow title={t('s.defModel')} description={t('s.defModelD')} action={<ModelSelect value={doc.prefs.defaultModel} onChange={m => R.store.setPref('defaultModel', m)} label={t('s.defModel')} />} />
-      <Sec title={t('s.shortcuts')} desc={t('s.shortcutsD')}>
-        {list.length ? <ol aria-label={t('s.shortcuts')}>{list.map((sc, i) => (
-          <li key={sc.id} className="ht-sc">
-            <Icon name="sparkle" />
-            <span className="ht-sc-x"><span className="ht-sc-l"><bdi dir="auto">{shortcutLabel(sc)}</bdi></span><span className="ht-sc-m"><bdi dir="auto" style={{ whiteSpace: 'pre-wrap' }}>{shortcutDraft(sc).trim().slice(0, 120)}</bdi>{sc.model ? <> · <ModelName model={sc.model} /></> : null}{sc.target === 'current' ? ` · ${t('s.targetCurrent')}` : ''}{sc.key ? <> · <bdi dir="ltr">{comboLabel(sc.key, IS_MAC)}</bdi></> : null}</span></span>
-            <MoveBtns i={i} n={list.length} name={shortcutLabel(sc)} onMove={j => R.store.moveShortcut(sc.id, j)} />
-            <Button size="sm" variant="ghost" onClick={() => setEdit(sc)} aria-label={`${t('act.edit')}: ${shortcutLabel(sc)}`}>{t('act.edit')}</Button>
-            <Button size="sm" variant="ghost" onClick={() => removeShortcut(sc, i)} aria-label={`${t('act.delete')}: ${shortcutLabel(sc)}`}><Icon name="trash" /></Button>
-          </li>))}</ol> : <p className="ht-set-d">{t('s.noShortcuts')}</p>}
-        <div><Button size="sm" onClick={() => setEdit('new')}><Icon name="add" /><span>{t('s.addShortcut')}</span></Button></div>
-      </Sec>
-      {edit ? <ShortcutDialog sc={edit === 'new' ? null : edit} onClose={() => setEdit(null)} /> : null}
+      {group(false)}
+      {group(true)}
+      {edit ? <ShortcutDialog sc={edit.sc || null} parked={edit.parked} onClose={() => setEdit(null)} /> : null}
     </Wrap>
   )
 }
@@ -237,7 +244,7 @@ export function PinnedPage() {
           const name = byId.get(id)?.name || id
           return (
             <li key={id} className="ht-sc">
-              <span className="ht-sc-x"><span className="ht-sc-l"><bdi dir="auto">{name}</bdi></span></span>
+              <span className="ht-sc-x"><span className="ht-sc-l" dir="auto">{name}</span></span>
               <MoveBtns i={i} n={doc.pinnedCron.length} name={name} onMove={j => R.store.movePinned(id, j)} />
             </li>)
         })}</ol> : <p className="ht-set-d">{t('s.noPinned')}</p>}
@@ -279,8 +286,9 @@ export function LayoutsPage() {
   }
   const tpls = useMemo(() => R.store.templates(), [doc.templates])
   const removeTemplate = x => {
-    if (!R.store.deleteTemplate(x.id)) return
-    host.notify({ kind: 'info', message: t('s.removed', { name: x.name }), durationMs: 8000, action: { label: t('act.undo'), onClick: () => R.store.restoreTemplate(x) } })
+    const store = R.store // the Undo acts on the layout this came from
+    if (!store.deleteTemplate(x.id)) return
+    host.notify({ kind: 'info', message: t('s.removed', { name: x.name }), durationMs: 8000, action: { label: t('act.undo'), onClick: () => store.restoreTemplate(x) } })
   }
   return (
     <Wrap>
@@ -291,7 +299,7 @@ export function LayoutsPage() {
       <Sec title={t('s.templates')} desc={t('s.templatesD')}>
         <ul>{tpls.map(x => (
           <li key={x.id} className="ht-sc">
-            <span className="ht-sc-x"><span className="ht-sc-l">{x.builtIn ? t('tpl.' + x.id) : <bdi dir="auto">{x.name}</bdi>}</span></span>
+            <span className="ht-sc-x"><span className="ht-sc-l" dir={x.builtIn ? undefined : 'auto'}>{x.builtIn ? t('tpl.' + x.id) : x.name}</span></span>
             <Button size="sm" variant="outline" onClick={() => confirm(t('s.applyTplQ', { name: active ? viewName(active, t) : '' }), t('s.applyTplD'), t('s.applyTpl'), () => { R.store.applyTemplate(x.id); done() })} aria-label={`${t('s.applyTpl')}: ${x.builtIn ? t('tpl.' + x.id) : x.name}`}>{t('s.applyTpl')}</Button>
             {x.builtIn ? null : <Button size="sm" variant="ghost" onClick={() => removeTemplate(x)} aria-label={`${t('act.delete')}: ${x.name}`}><Icon name="trash" /></Button>}
           </li>))}</ul>

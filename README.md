@@ -4,7 +4,7 @@
 
 A dashboard page for Hermes Desktop and the Webapp. It puts what your agent is doing on one screen: commands waiting for your approval, running sessions, scheduled jobs, usage and spend, and the health of the gateway and the machine it runs on. You choose the cards and arrange them, and the layout is shared between Desktop and the Webapp.
 
-Requires Hermes 0.23.0 or later. The page follows the Hermes theme and language (English and Arabic, with right-to-left layout).
+Requires Hermes 1.1.0 or later. The page follows the Hermes theme and language (English and Arabic, with right-to-left layout).
 
 ## Install
 
@@ -26,9 +26,10 @@ Enable the plugin in every Hermes profile that should show data. Other install m
 | --- | --- |
 | Needs my approval | Commands waiting in running sessions, shown in full, and questions a session asked you. A command is answered only when you click, with Approve once or Reject, never "always". |
 | Sessions | Sessions working now, then your latest ones. At Large and Full width a running session, other than the one open in this window, has a Stop button, behind a confirm. |
-| Scheduled jobs | Every scheduled job with its last and next run, pinned jobs first, and a timeline of the next 7 days. At Large and Full width you can pause or resume a job, behind a confirm. |
+| Scheduled jobs | Every scheduled job with its last and next run, pinned jobs first, and a timeline of the next 7 days. At Large and Full width you can pause or resume a job, behind a confirm. A job that did not run on time is marked. |
 | Job result | The latest output of a scheduled job you pick. Add one card per job. |
 | Usage | Plan usage per provider (from Hermes' own reading, or `hermes usage` when it has none), with the one nearest its limit first. |
+| Spare quota | The big tasks you saved for a plan that is about to go unused. By default the card shows only when a plan resets within 3 days and at least 20% of it would be left at your pace. A click opens a task as a draft. It needs a plan with a weekly window. |
 | Spend | Tokens and estimated cost by model, and the biggest sessions. |
 | Activity | Recent tool calls, and which tools fail most. |
 | Inbox | Results of the scheduled jobs that deliver to the Hermes Inbox, with the unread count and Hermes' one-line preview. A click opens that session. |
@@ -43,7 +44,7 @@ Enable the plugin in every Hermes profile that should show data. Other install m
 | Files made | Files the agent made in sessions, with a count. |
 | Workers | Delegated Workers running now, then earlier ones. A running Worker can be stopped, behind a confirm. |
 
-Quick launch sits above the cards: shortcuts that type a skill or a prompt into a new chat. Nothing is sent until you press Send.
+Quick launch sits above the cards: shortcuts that type a skill or a prompt into a new chat, or into the one that is open. Nothing is sent until you press Send.
 
 A button in the Hermes status bar shows a health light and how many approvals and questions wait for you; a click opens the dashboard. It is on by default; the switch is **Show in the status bar** in **Settings → Plugins → Ultimate Dashboard**. In the redesigned Hermes, **Open beside the chat** (page header) shows the same dashboard in the side panel, in one column while the panel is narrow, and without layout editing.
 
@@ -53,6 +54,7 @@ A button in the Hermes status bar shows a health light and how many approvals an
 - Edit layout lets you drag cards by their handle or move them with the keyboard, change their size, and add or remove cards from a gallery, with undo and redo.
 - Templates: Overview, System and Minimal are built in, and any view can be saved as a template of your own.
 - Each card has its own settings, and the page has a time range (Today, 7 days, 30 days) and a refresh interval.
+- A card can be set to show only when needed: something waits for your approval, a scheduled job failed, a plan is near its limit. When no card has anything to report, the page says so in one line.
 - The layout is stored on the gateway, so Desktop and the Webapp show the same one. You can export it and import it in Settings.
 
 ## Screenshots
@@ -69,17 +71,17 @@ A button in the Hermes status bar shows a health light and how many approvals an
 
 ## Privacy and disclosures
 
-No telemetry, no third-party servers. The page talks only to your Hermes gateway. Outside contact is only indirect: for plan usage (Usage and Health cards) Hermes, on the gateway, asks the providers you are signed in to; the plugin reads Hermes' own reading and runs `hermes usage` only for a provider that has none. The same read can make Hermes refresh its model lists and prices.
+No telemetry, no third-party servers. The page talks only to your Hermes gateway. A web link in a job's output opens in your browser when you click it. Other outside contact is indirect: for plan usage (Usage, Spare quota and Health cards) Hermes, on the gateway, asks the providers you are signed in to; the plugin reads Hermes' own reading and runs `hermes usage` only for a provider that has none. The same read can make Hermes refresh its model lists and prices.
 
-Apart from its own layout and the chats you open with Quick launch, the plugin changes something in Hermes only on your click: Approve or Reject on an approval, and Pause, Resume or Stop after a confirm.
+Apart from its own layout and the chats you open with Quick launch, Discuss on a Job result card or a Spare quota task, the plugin changes something in Hermes only on your click: Approve or Reject on an approval, and Pause, Resume or Stop after a confirm.
 
-The backend reads `state.db` read-only, scheduled job output files in `cron/output` (read only), the size, modified time and character count of `memories/MEMORY.md` and `memories/USER.md` (never their text) with your memory settings, the dates in `skills/.usage.json`, Hermes' Worker transcripts in `cache/delegation/live` (read only: goals, tool names and one-line command previews, never result text), and machine stats with `psutil`, and keeps the layout in `plugin-data/ultimate-dashboard/state.json`. Anyone signed in to your dashboard can see the session titles, file paths, Worker goals, command previews, Inbox previews and project names the cards show, and can use those buttons. A layout export includes your shortcut prompt text.
+The backend reads `state.db` read-only, scheduled job output files in `cron/output` (read only), the size, modified time and character count of `memories/MEMORY.md` and `memories/USER.md` (never their text) with your memory settings, the dates in `skills/.usage.json`, Hermes' Worker transcripts in `cache/delegation/live` (read only: goals, tool names and one-line command previews, never result text), and machine stats with `psutil`, and keeps the layout in `plugin-data/ultimate-dashboard/state.json`. Anyone signed in to your dashboard can see the session titles, file paths, Worker goals, command previews, Inbox previews and project names the cards show, and can use those buttons. A layout export includes the prompt text of your shortcuts and big tasks.
 
 The full list (RPC methods, actions, shell command, reads, storage, background timers and events) is in [plugin/README.md](plugin/README.md#disclosure-what-the-plugin-reads-runs-stores-and-sends).
 
 ## Compatibility
 
-Hermes 0.23.0 or later. The Desktop app and the Webapp were exercised on macOS. On Ubuntu and Windows, CI installs the plugin into a running Hermes and checks its backend routes, and runs the unit tests; the page itself was not exercised there. Details: [plugin/README.md](plugin/README.md#platforms).
+Hermes 1.1.0 or later. The Desktop app and the Webapp were exercised on macOS. On Ubuntu and Windows, CI installs the plugin into a running Hermes and checks its backend routes, and runs the unit tests; the page itself was not exercised there. Details: [plugin/README.md](plugin/README.md#platforms).
 
 ## Development
 
